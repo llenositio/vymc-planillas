@@ -194,10 +194,35 @@ function sincronizarEstadoTerritorios() {
     }
 }
 
+async function asegurarPrimeraCongregacionSiSuperAdmin() {
+    const rol = obtenerRol();
+    if (!['super_admin', 'superadmin'].includes(rol)) return;
+    if (obtenerCongregacionId()) return;
+
+    const sb = getSupabaseClient();
+    if (!sb || typeof sb.from !== 'function') return;
+
+    const { data: congs } = await sb
+        .from('congregaciones')
+        .select('id, nombre')
+        .order('nombre')
+        .limit(1);
+
+    if (Array.isArray(congs) && congs.length > 0) {
+        const primera = congs[0];
+        window.congregacionIdActual = primera.id;
+        window.congregacionActual = primera;
+        if (terrModulos?.terrState) {
+            terrModulos.terrState.congregation = primera;
+        }
+    }
+}
+
 async function asegurarDatosTerritorios(force = false) {
     const mods = await cargarModulosTerritorios();
     if (!mods) return null;
 
+    await asegurarPrimeraCongregacionSiSuperAdmin();
     sincronizarEstadoTerritorios();
     const congId = mods.terrState.congregation?.id;
     const sb = getSupabaseClient();
@@ -532,6 +557,7 @@ window.cargarAnunciosCongregacion = async function () {
     const contenedor = document.getElementById('contenedorCuadritosAnuncios');
     if (!contenedor) return;
 
+    await asegurarPrimeraCongregacionSiSuperAdmin();
     const congId = obtenerCongregacionId();
     const sb = getSupabaseClient();
     if (!congId || !sb) {
@@ -699,6 +725,7 @@ function configurarDropPdf() {
             if (!puedeGestionarAnuncios()) return;
 
             const sb = getSupabaseClient();
+            await asegurarPrimeraCongregacionSiSuperAdmin();
             const congId = obtenerCongregacionId();
             if (!sb || !congId) {
                 mostrarAviso('Falta la congregación activa.', 'error');
@@ -780,12 +807,30 @@ function configurarDropPdf() {
     }
 }
 
-window.onSesionListaParaHub = function () {
+window.ocultarModalLogin = function () {
+    const modal = document.getElementById('modalLogin');
+    if (modal) modal.classList.add('hidden');
+};
+
+window.mostrarModalLogin = function (modo = 'google') {
+    const modal = document.getElementById('modalLogin');
+    const vistaGoogle = document.getElementById('loginVistaGoogle');
+    const vistaPendiente = document.getElementById('loginVistaPendiente');
+    if (modal) modal.classList.remove('hidden');
+    if (vistaGoogle) vistaGoogle.classList.toggle('hidden', modo === 'pendiente');
+    if (vistaPendiente) vistaPendiente.classList.toggle('hidden', modo !== 'pendiente');
+};
+
+window.onSesionListaParaHub = async function () {
     terrDataLoadedForCong = null;
+    await asegurarPrimeraCongregacionSiSuperAdmin();
     sincronizarEstadoTerritorios();
     renderizarTarjetasHub();
+    window.ocultarModalLogin();
+
     const header = document.getElementById('appHeader');
     if (header) header.classList.remove('hidden');
+
     window.irAlHub();
 };
 
