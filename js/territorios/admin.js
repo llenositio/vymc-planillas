@@ -1,9 +1,9 @@
 import { state, isSuperadmin, canManageAnnualReviews } from './state.js';
 import { escapeHtml } from './ui-helpers.js';
-import { renderGeneralAdminHtml, bindGeneralAdminEvents } from '../admin-general.js';
-import { renderPolygonMapperHtml, bindPolygonMapperEvents } from '../admin-poligonos.js';
-import { renderUsersAdminHtml, bindUsersAdminEvents } from '../admin-usuarios.js';
-import { renderBuildingsAdminHtml, bindBuildingsAdminEvents } from '../admin-edificios.js';
+import { renderGeneralAdminHtml, bindGeneralAdminEvents } from './admin-general.js';
+import { renderPolygonMapperHtml, bindPolygonMapperEvents } from './admin-poligonos.js';
+import { renderUsersAdminHtml, bindUsersAdminEvents } from './admin-usuarios.js';
+import { renderBuildingsAdminHtml, bindBuildingsAdminEvents } from './admin-edificios.js';
 import { loadAnnualReviewData, renderRevisionAnualView } from './revision-anual.js';
 
 function getSb() {
