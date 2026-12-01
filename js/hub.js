@@ -1,0 +1,732 @@
+import { state as terrState, isAdmin as isTerrAdmin, canManageAnnualReviews as canTerrAnnual } from './territorios/state.js';
+import { loadBuildings, renderEdificiosView } from './territorios/edificios.js';
+import { loadBlocksAndFaces, renderManzanasView, checkDnvProximityAlert } from './territorios/manzanas.js';
+import { loadTelephonesBatch, renderTelefonosView } from './territorios/telefonos.js';
+import { loadSchedulesAndPoints, renderSalidasView } from './territorios/salidas.js';
+import { loadStatistics as loadTerrStatistics, renderEstadisticasView as renderTerrEstadisticasView } from './territorios/estadisticas.js';
+import { loadAdminData as loadTerrAdminData, renderAdminView as renderTerrAdminView } from './territorios/admin.js';
+import { loadAnnualReviewData } from './territorios/revision-anual.js';
+import { showToast as terrToast, escapeHtml as terrEscapeHtml } from './territorios/ui-helpers.js';
+
+const ROLES_GESTION_ANUNCIOS = new Set([
+    'super_admin',
+    'superadmin',
+    'admin_congregacion',
+    'admin',
+    'editor_vymc',
+    'editor_av',
+    'editor_territorios'
+]);
+
+const MODULOS_POR_ROL = {
+    super_admin: ['vymc', 'territorios', 'av', 'anuncios'],
+    superadmin: ['vymc', 'territorios', 'av', 'anuncios'],
+    admin_congregacion: ['vymc', 'territorios', 'av', 'anuncios'],
+    admin: ['vymc', 'territorios', 'av', 'anuncios'],
+    editor_vymc: ['vymc', 'anuncios'],
+    editor_av: ['av', 'anuncios'],
+    editor_territorios: ['territorios', 'anuncios'],
+    mensajero_vymc: ['vymc', 'anuncios'],
+    mensajero_acomodador: ['av', 'anuncios'],
+    mensajero_territorios: ['territorios', 'anuncios'],
+    conductor: ['territorios', 'anuncios'],
+    publicador: ['anuncios']
+};
+
+const PESTANAS_POR_MODULO = {
+    vymc: ['planilla', 'historial', 'estadisticas', 'hermanos'],
+    av: ['av_planilla', 'av_matriz'],
+    territorios: [
+        'terr_edificios',
+        'terr_manzanas',
+        'terr_telefonos',
+        'terr_salidas',
+        'terr_estadisticas',
+        'terr_admin'
+    ],
+    anuncios: ['anuncios'],
+    usuarios: ['usuarios']
+};
+
+let moduloActivo = 'hub';
+let pestañaActiva = 'hub';
+let archivoPdfSeleccionado = null;
+let terrDataLoadedForCong = null;
+let gpsWatchId = null;
+
+function obtenerRol() {
+    return (
+        window.rolUsuarioActual ||
+        window.perfilUsuarioActual?.role ||
+        window.perfilUsuarioActual?.rol ||
+        terrState.profile?.role ||
+        'publicador'
+    );
+}
+
+function obtenerCongregacionId() {
+    return (
+        window.congregacionIdActual ||
+        window.congregacionActual?.id ||
+        terrState.congregation?.id ||
+        null
+    );
+}
+
+function obtenerNombreCongregacion() {
+    return (
+        window.congregacionActual?.nombre ||
+        terrState.congregation?.nombre ||
+        'Congregación'
+    );
+}
+
+function getSupabaseClient() {
+    return window.supabaseClient || window.supabase || null;
+}
+
+function mostrarAviso(msg, tipo = 'info') {
+    if (typeof terrToast === 'function') {
+        terrToast(msg, tipo);
+    } else {
+        console.log(`[${tipo}] ${msg}`);
+    }
+}
+
+export function puedeVerModulo(modulo) {
+    if (modulo === 'hub') return true;
+    if (modulo === 'usuarios') {
+        const rol = obtenerRol();
+        return ['super_admin', 'superadmin', 'admin_congregacion', 'admin'].includes(rol);
+    }
+    const rol = obtenerRol();
+    const permitidos = MODULOS_POR_ROL[rol] || ['anuncios'];
+    return permitidos.includes(modulo);
+}
+
+export function puedeGestionarAnuncios() {
+    return ROLES_GESTION_ANUNCIOS.has(obtenerRol());
+}
+
+function sincronizarEstadoTerritorios() {
+    const congId = obtenerCongregacionId();
+    const congNombre = obtenerNombreCongregacion();
+    const rol = obtenerRol();
+
+    if (congId) {
+        terrState.congregation = {
+            ...(terrState.congregation || {}),
+            id: congId,
+            nombre: congNombre
+        };
+    }
+
+    if (window.perfilUsuarioActual || rol) {
+        terrState.profile = {
+            ...(terrState.profile || {}),
+            ...(window.perfilUsuarioActual || {}),
+            role: rol,
+            status: window.perfilUsuarioActual?.status || 'approved',
+            congregacion_id: congId,
+            congregation_id: congId
+        };
+    }
+}
+
+async function asegurarDatosTerritorios(force = false) {
+    sincronizarEstadoTerritorios();
+    const congId = terrState.congregation?.id;
+    const sb = getSupabaseClient();
+    if (!congId || !sb) return;
+
+    if (!force && terrDataLoadedForCong === congId) return;
+
+    if (!terrState.settings && typeof sb.from === 'function') {
+        const { data: settings } = await sb
+            .from('terr_congregation_settings')
+            .select('*')
+            .eq('congregation_id', congId)
+            .maybeSingle();
+        terrState.settings = settings || null;
+    }
+
+    const tasks = [
+        loadBuildings(),
+        loadBlocksAndFaces(),
+        loadTelephonesBatch(),
+        loadSchedulesAndPoints()
+    ];
+
+    if (isTerrAdmin()) {
+        tasks.push(loadTerrAdminData(), loadTerrStatistics());
+    } else if (canTerrAnnual()) {
+        tasks.push(loadAnnualReviewData());
+    }
+
+    await Promise.all(tasks);
+    terrDataLoadedForCong = congId;
+    iniciarGpsTerritorios();
+}
+
+function iniciarGpsTerritorios() {
+    if (!navigator.geolocation || gpsWatchId !== null) return;
+    gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+            terrState.userLocation = {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude
+            };
+            window.dispatchEvent(
+                new CustomEvent('user-location-updated', { detail: terrState.userLocation })
+            );
+            checkDnvProximityAlert(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+    );
+}
+
+window.goToSalidasWithTerritories = (territories = []) => {
+    if (Array.isArray(territories) && territories.length > 0) {
+        terrState.proposedTerritories = territories.map(String);
+        try {
+            localStorage.setItem('terr_proposed_territories', JSON.stringify(terrState.proposedTerritories));
+        } catch {}
+    }
+    window.abrirModulo('territorios', 'terr_salidas');
+};
+
+function renderizarTarjetasHub() {
+    const tarjetas = {
+        vymc: document.getElementById('card-modulo-vymc'),
+        territorios: document.getElementById('card-modulo-territorios'),
+        av: document.getElementById('card-modulo-av'),
+        anuncios: document.getElementById('card-modulo-anuncios')
+    };
+
+    Object.entries(tarjetas).forEach(([key, el]) => {
+        if (!el) return;
+        if (puedeVerModulo(key)) {
+            el.classList.remove('hidden');
+        } else {
+            el.classList.add('hidden');
+        }
+    });
+
+    const nombreCongre = obtenerNombreCongregacion();
+    const rol = obtenerRol();
+    const tituloEl = document.getElementById('hubBienvenidaTitulo');
+    const subtituloEl = document.getElementById('hubBienvenidaSubtitulo');
+    const headerSub = document.getElementById('subtituloUsuarioHeader');
+
+    if (tituloEl) {
+        tituloEl.textContent = `Bienvenido a la web de ${nombreCongre}`;
+    }
+    if (subtituloEl) {
+        subtituloEl.innerHTML = `Rol actual: <span class="font-bold text-amber-300">${terrEscapeHtml(rol)}</span> • Seleccioná un área para comenzar.`;
+    }
+    if (headerSub) {
+        headerSub.textContent = `${nombreCongre} • Rol: ${rol}`;
+    }
+
+    const tabUsuarios = document.getElementById('tab-usuarios');
+    if (tabUsuarios) {
+        if (puedeVerModulo('usuarios')) {
+            tabUsuarios.classList.remove('hidden');
+        } else {
+            tabUsuarios.classList.add('hidden');
+        }
+    }
+}
+
+function actualizarSubnavegacion() {
+    const subnavs = {
+        vymc: document.getElementById('subnav-vymc'),
+        av: document.getElementById('subnav-av'),
+        territorios: document.getElementById('subnav-territorios')
+    };
+
+    Object.entries(subnavs).forEach(([mod, el]) => {
+        if (!el) return;
+        if (moduloActivo === mod) {
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+        } else {
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        }
+    });
+
+    const tituloHeader = document.getElementById('tituloHeaderModulo');
+    const titulos = {
+        hub: 'Portal de Inicio',
+        vymc: 'Gestor VyMC',
+        av: 'Acomodadores y Audio / Video',
+        territorios: 'Territorios y Salidas',
+        anuncios: 'Tablero de Anuncios',
+        usuarios: 'Usuarios y Congregaciones'
+    };
+    if (tituloHeader) {
+        tituloHeader.textContent = titulos[moduloActivo] || 'Portal Congregacional';
+    }
+
+    if (moduloActivo === 'territorios') {
+        sincronizarEstadoTerritorios();
+        const adminTerr = isTerrAdmin();
+        const tabEst = document.getElementById('tab-terr_estadisticas');
+        const tabAdm = document.getElementById('tab-terr_admin');
+        if (tabEst) tabEst.classList.toggle('hidden', !adminTerr);
+        if (tabAdm) tabAdm.classList.toggle('hidden', !adminTerr);
+    }
+}
+
+window.irAlHub = function () {
+    sincronizarEstadoTerritorios();
+    renderizarTarjetasHub();
+    moduloActivo = 'hub';
+    pestañaActiva = 'hub';
+
+    document.querySelectorAll('.tab-content').forEach((sec) => sec.classList.add('hidden'));
+    const secHub = document.getElementById('sec-hub');
+    if (secHub) secHub.classList.remove('hidden');
+
+    actualizarSubnavegacion();
+};
+
+window.abrirModulo = async function (modulo, pestañaInicial = null) {
+    sincronizarEstadoTerritorios();
+    if (!puedeVerModulo(modulo)) {
+        mostrarAviso('No tenés permiso para acceder a este módulo.', 'warning');
+        window.irAlHub();
+        return;
+    }
+
+    moduloActivo = modulo;
+    const header = document.getElementById('appHeader');
+    if (header) header.classList.remove('hidden');
+
+    if (modulo === 'anuncios') {
+        window.cambiarPestaña('anuncios');
+        return;
+    }
+
+    if (modulo === 'usuarios') {
+        window.cambiarPestaña('usuarios');
+        return;
+    }
+
+    const listaTabs = PESTANAS_POR_MODULO[modulo] || [];
+    let destino = pestañaInicial && listaTabs.includes(pestañaInicial) ? pestañaInicial : listaTabs[0];
+
+    if (modulo === 'territorios') {
+        await asegurarDatosTerritorios();
+        if (!isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
+            destino = 'terr_edificios';
+        }
+        terrState.currentTab = destino.replace('terr_', '');
+    }
+
+    window.cambiarPestaña(destino);
+};
+
+window.cambiarPestaña = async function (pestaña) {
+    sincronizarEstadoTerritorios();
+
+    // Determinar a qué módulo pertenece la pestaña
+    let moduloDestino = moduloActivo;
+    for (const [mod, tabs] of Object.entries(PESTANAS_POR_MODULO)) {
+        if (tabs.includes(pestaña)) {
+            moduloDestino = mod;
+            break;
+        }
+    }
+
+    if (!puedeVerModulo(moduloDestino)) {
+        mostrarAviso('Acceso restringido para tu rol.', 'warning');
+        window.irAlHub();
+        return;
+    }
+
+    moduloActivo = moduloDestino;
+    pestañaActiva = pestaña;
+
+    document.querySelectorAll('.tab-content').forEach((sec) => sec.classList.add('hidden'));
+
+    // Resetear estilos de pestañas de subnav
+    document.querySelectorAll('header nav button').forEach((btn) => {
+        btn.classList.remove('bg-amber-600', 'text-white', 'font-bold');
+        btn.classList.add('text-slate-300');
+    });
+
+    const secActiva = document.getElementById(`sec-${pestaña}`);
+    if (secActiva) secActiva.classList.remove('hidden');
+
+    const tabBtn = document.getElementById(`tab-${pestaña}`);
+    if (tabBtn) {
+        tabBtn.classList.add('bg-amber-600', 'text-white', 'font-bold');
+        tabBtn.classList.remove('text-slate-300');
+    }
+
+    actualizarSubnavegacion();
+
+    // Vista: Tablero de Anuncios
+    if (pestaña === 'anuncios') {
+        const subEl = document.getElementById('anunciosSubtituloCongre');
+        if (subEl) {
+            subEl.textContent = `Avisos, enlaces y archivos PDF de ${obtenerNombreCongregacion()}`;
+        }
+        const formBloque = document.getElementById('bloqueFormularioAnuncio');
+        if (formBloque) {
+            formBloque.classList.toggle('hidden', !puedeGestionarAnuncios());
+        }
+        await window.cargarAnunciosCongregacion();
+        return;
+    }
+
+    // Vistas de VyMC
+    if (pestaña === 'planilla') {
+        if (typeof window.renderizarSelectorSemanas === 'function') {
+            window.renderizarSelectorSemanas();
+        }
+        if (Array.isArray(window.programaMes) && window.programaMes.length > 0 && typeof window.cargarSemanaEnPlanilla === 'function') {
+            const idx = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
+            window.cargarSemanaEnPlanilla(idx);
+        }
+    } else if (pestaña === 'estadisticas' && typeof window.renderizarTablaHistorial === 'function') {
+        window.renderizarTablaHistorial(false);
+    } else if (pestaña === 'hermanos' && typeof window.renderizarMatrizHermanos === 'function') {
+        window.renderizarMatrizHermanos();
+    }
+
+    // Vistas de AV
+    if (pestaña === 'av_matriz') {
+        if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') {
+            window.cargarElegiblesAVDesdeSupabase();
+        } else if (typeof window.renderizarMatrizAV === 'function') {
+            window.renderizarMatrizAV();
+        }
+    } else if (pestaña === 'av_planilla') {
+        if (typeof window.cargarAusenciasDesdeSupabase === 'function') {
+            window.cargarAusenciasDesdeSupabase();
+        }
+        if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') {
+            window.cargarPlanillaAVDesdeSupabase();
+        } else if (typeof window.renderizarPlanillaAV === 'function') {
+            window.renderizarPlanillaAV();
+        }
+    }
+
+    // Vistas de Territorios
+    if (pestaña.startsWith('terr_')) {
+        await asegurarDatosTerritorios();
+        const subTab = pestaña.replace('terr_', '');
+        terrState.currentTab = subTab;
+        const container = document.getElementById(`sec-${pestaña}`);
+        if (!container) return;
+
+        if (subTab === 'edificios') {
+            renderEdificiosView(container);
+        } else if (subTab === 'manzanas') {
+            renderManzanasView(container);
+        } else if (subTab === 'telefonos') {
+            await loadTelephonesBatch();
+            renderTelefonosView(container);
+        } else if (subTab === 'salidas') {
+            renderSalidasView(container);
+        } else if (subTab === 'estadisticas' && isTerrAdmin()) {
+            await loadTerrStatistics();
+            renderTerrEstadisticasView(container);
+        } else if (subTab === 'admin' && isTerrAdmin()) {
+            await loadTerrAdminData();
+            renderTerrAdminView(container, async () => {
+                await asegurarDatosTerritorios(true);
+                window.cambiarPestaña(`terr_${terrState.currentTab || 'edificios'}`);
+            });
+        }
+    }
+
+    // Vista de Usuarios
+    if (pestaña === 'usuarios' && typeof window.cargarGestionUsuarios === 'function') {
+        window.cargarGestionUsuarios();
+    }
+};
+
+// =====================================================================
+// TABLERO DE ANUNCIOS (SUPABASE DB + STORAGE PDF)
+// =====================================================================
+function etiquetaCategoria(cat) {
+    const mapa = {
+        vymc: { texto: 'VyMC', clase: 'bg-amber-100 text-amber-900' },
+        av: { texto: 'Acomodadores / AV', clase: 'bg-emerald-100 text-emerald-900' },
+        territorios: { texto: 'Territorios', clase: 'bg-blue-100 text-blue-900' },
+        general: { texto: 'General', clase: 'bg-slate-100 text-slate-800' }
+    };
+    return mapa[cat] || mapa.general;
+}
+
+window.cargarAnunciosCongregacion = async function () {
+    const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+    if (!contenedor) return;
+
+    const congId = obtenerCongregacionId();
+    const sb = getSupabaseClient();
+    if (!congId || !sb) {
+        contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">No hay congregación activa seleccionada.</div>`;
+        return;
+    }
+
+    contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Cargando anuncios de ${terrEscapeHtml(obtenerNombreCongregacion())}...</div>`;
+
+    const { data, error } = await sb
+        .from('anuncios_congregacion')
+        .select('*')
+        .eq('congregacion_id', congId)
+        .order('creado_en', { ascending: false });
+
+    if (error) {
+        contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${terrEscapeHtml(error.message)}</div>`;
+        return;
+    }
+
+    const anuncios = data || [];
+    if (anuncios.length === 0) {
+        contenedor.innerHTML = `<div class="col-span-full bg-white p-8 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Todavía no hay anuncios publicados en esta congregación.</div>`;
+        return;
+    }
+
+    const puedeBorrar = puedeGestionarAnuncios();
+
+    contenedor.innerHTML = anuncios.map((item) => {
+        const cat = etiquetaCategoria(item.categoria);
+        const fechaStr = item.creado_en
+            ? new Date(item.creado_en).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
+            : '';
+
+        const enlaceHtml = item.enlace_url
+            ? `<a href="${terrEscapeHtml(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-xs">
+                  <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                  <span>${terrEscapeHtml(item.enlace_texto || 'Abrir enlace')}</span>
+               </a>`
+            : '';
+
+        const pdfHtml = item.pdf_url
+            ? `<a href="${terrEscapeHtml(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+                  <i class="fa-solid fa-file-pdf text-rose-600"></i>
+                  <span class="truncate max-w-[180px]">${terrEscapeHtml(item.pdf_nombre || 'Ver PDF')}</span>
+               </a>`
+            : '';
+
+        const borrarHtml = puedeBorrar
+            ? `<button type="button" onclick="window.eliminarAnuncio('${item.id}', '${terrEscapeHtml(item.pdf_path || '')}')"
+                  class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg transition cursor-pointer" title="Eliminar anuncio">
+                  <i class="fa-solid fa-trash-can"></i>
+               </button>`
+            : '';
+
+        return `
+            <article class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition">
+                <div class="space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${cat.clase}">
+                            ${terrEscapeHtml(cat.texto)}
+                        </span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[11px] text-slate-400 font-medium">${terrEscapeHtml(fechaStr)}</span>
+                            ${borrarHtml}
+                        </div>
+                    </div>
+                    <h4 class="text-base font-black text-slate-900 leading-snug">
+                        ${terrEscapeHtml(item.titulo)}
+                    </h4>
+                    ${
+                        item.descripcion
+                            ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${terrEscapeHtml(item.descripcion)}</p>`
+                            : ''
+                    }
+                </div>
+
+                ${
+                    (enlaceHtml || pdfHtml)
+                        ? `<div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">${enlaceHtml}${pdfHtml}</div>`
+                        : ''
+                }
+            </article>
+        `;
+    }).join('');
+};
+
+window.eliminarAnuncio = async function (anuncioId, pdfPath = '') {
+    if (!puedeGestionarAnuncios()) return;
+    const sb = getSupabaseClient();
+    if (!sb || !anuncioId) return;
+
+    if (pdfPath) {
+        await sb.storage.from('anuncios-pdfs').remove([pdfPath]);
+    }
+
+    const { error } = await sb
+        .from('anuncios_congregacion')
+        .delete()
+        .eq('id', anuncioId);
+
+    if (error) {
+        mostrarAviso('Error al eliminar anuncio: ' + error.message, 'error');
+        return;
+    }
+
+    mostrarAviso('Anuncio eliminado.', 'success');
+    await window.cargarAnunciosCongregacion();
+};
+
+function configurarDropPdf() {
+    const dropZone = document.getElementById('zonaDropPdf');
+    const fileInput = document.getElementById('anuncioPdfInput');
+    const labelEl = document.getElementById('anuncioPdfLabel');
+    const btnQuitar = document.getElementById('btnQuitarPdfAnuncio');
+    const form = document.getElementById('formNuevoAnuncio');
+
+    if (!dropZone || !fileInput) return;
+
+    const asignarArchivo = (file) => {
+        if (!file) return;
+        const esPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        if (!esPdf) {
+            mostrarAviso('Solo se permiten archivos PDF.', 'warning');
+            return;
+        }
+        archivoPdfSeleccionado = file;
+        if (labelEl) labelEl.textContent = `PDF seleccionado: ${file.name}`;
+        if (btnQuitar) btnQuitar.classList.remove('hidden');
+    };
+
+    const limpiarArchivo = (e) => {
+        if (e) e.stopPropagation();
+        archivoPdfSeleccionado = null;
+        fileInput.value = '';
+        if (labelEl) labelEl.textContent = 'Soltá un archivo PDF acá o hacé clic para seleccionarlo';
+        if (btnQuitar) btnQuitar.classList.add('hidden');
+    };
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => asignarArchivo(e.target.files?.[0]));
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-indigo-600', 'bg-indigo-100/60');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/60');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-indigo-600', 'bg-indigo-100/60');
+        asignarArchivo(e.dataTransfer?.files?.[0]);
+    });
+
+    if (btnQuitar) btnQuitar.addEventListener('click', limpiarArchivo);
+
+    if (form) {
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!puedeGestionarAnuncios()) return;
+
+            const sb = getSupabaseClient();
+            const congId = obtenerCongregacionId();
+            if (!sb || !congId) {
+                mostrarAviso('Falta la congregación activa.', 'error');
+                return;
+            }
+
+            const titulo = document.getElementById('anuncioTitulo')?.value.trim() || '';
+            const categoria = document.getElementById('anuncioCategoria')?.value || 'general';
+            const descripcion = document.getElementById('anuncioDescripcion')?.value.trim() || '';
+            const enlaceUrl = document.getElementById('anuncioEnlaceUrl')?.value.trim() || '';
+            const enlaceTexto = document.getElementById('anuncioEnlaceTexto')?.value.trim() || '';
+
+            if (!titulo) return;
+
+            const btnSubmit = document.getElementById('btnPublicarAnuncio');
+            if (btnSubmit) {
+                btnSubmit.disabled = true;
+                btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Publicando...';
+            }
+
+            let pdfUrl = null;
+            let pdfPath = null;
+            let pdfNombre = null;
+
+            try {
+                if (archivoPdfSeleccionado) {
+                    const cleanName = archivoPdfSeleccionado.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+                    pdfPath = `${congId}/${Date.now()}_${cleanName}`;
+                    pdfNombre = archivoPdfSeleccionado.name;
+
+                    const { error: uploadError } = await sb.storage
+                        .from('anuncios-pdfs')
+                        .upload(pdfPath, archivoPdfSeleccionado, {
+                            contentType: 'application/pdf',
+                            upsert: false
+                        });
+
+                    if (uploadError) throw uploadError;
+
+                    const { data: pubData } = sb.storage
+                        .from('anuncios-pdfs')
+                        .getPublicUrl(pdfPath);
+                    pdfUrl = pubData?.publicUrl || null;
+                }
+
+                const { data: authData } = await sb.auth.getUser();
+                const userId = authData?.user?.id || terrState.authUser?.id || null;
+
+                const { error: insertError } = await sb
+                    .from('anuncios_congregacion')
+                    .insert({
+                        congregacion_id: congId,
+                        titulo,
+                        categoria,
+                        descripcion: descripcion || null,
+                        enlace_url: enlaceUrl || null,
+                        enlace_texto: enlaceTexto || null,
+                        pdf_url: pdfUrl,
+                        pdf_path: pdfPath,
+                        pdf_nombre: pdfNombre,
+                        creado_por: userId
+                    });
+
+                if (insertError) throw insertError;
+
+                form.reset();
+                limpiarArchivo();
+                mostrarAviso('Anuncio publicado en el tablero.', 'success');
+                await window.cargarAnunciosCongregacion();
+            } catch (err) {
+                mostrarAviso('Error al publicar anuncio: ' + (err?.message || err), 'error');
+            } finally {
+                if (btnSubmit) {
+                    btnSubmit.disabled = false;
+                    btnSubmit.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Publicar Anuncio';
+                }
+            }
+        });
+    }
+}
+
+// Hook para cuando la sesión / congregación queda lista en la app principal
+window.onSesionListaParaHub = function () {
+    terrDataLoadedForCong = null;
+    sincronizarEstadoTerritorios();
+    renderizarTarjetasHub();
+    const header = document.getElementById('appHeader');
+    if (header) header.classList.remove('hidden');
+    window.irAlHub();
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    configurarDropPdf();
+    renderizarTarjetasHub();
+});
