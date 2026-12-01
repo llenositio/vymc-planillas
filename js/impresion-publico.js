@@ -1,7 +1,10 @@
 /* IMPRESIÓN A4: 2 SEMANAS POR PÁGINA */
 window.prepararEImprimir = function() {
     const areaPrint = document.querySelector('.print-area');
-    if (!areaPrint) {
+    const semanas = Array.isArray(window.programaMes) ? window.programaMes : [];
+    const semanaActivaOriginal = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
+
+    if (!areaPrint || semanas.length === 0) {
         window.print();
         return;
     }
@@ -9,7 +12,7 @@ window.prepararEImprimir = function() {
     const contenidoOriginal = areaPrint.innerHTML;
     let htmlTotalPrint = '';
 
-    for (let i = 0; i < window.programaMes.length; i += 2) {
+    for (let i = 0; i < semanas.length; i += 2) {
         htmlTotalPrint += `<div class="hoja-print">`;
 
         if (i === 0) {
@@ -24,7 +27,7 @@ window.prepararEImprimir = function() {
 
         htmlTotalPrint += generarHTMLSemanaImpresion(i);
 
-        if (i + 1 < window.programaMes.length) {
+        if (i + 1 < semanas.length) {
             htmlTotalPrint += generarHTMLSemanaImpresion(i + 1);
         }
 
@@ -33,20 +36,48 @@ window.prepararEImprimir = function() {
 
     areaPrint.innerHTML = htmlTotalPrint;
 
+    let restaurado = false;
+    const restaurarVista = () => {
+        if (restaurado) return;
+        restaurado = true;
+        window.removeEventListener('afterprint', restaurarVista);
+        areaPrint.innerHTML = contenidoOriginal;
+        if (typeof window.cargarSemanaEnPlanilla === 'function') {
+            window.cargarSemanaEnPlanilla(semanaActivaOriginal);
+        }
+    };
+
+    window.addEventListener('afterprint', restaurarVista);
+
     setTimeout(() => {
         window.print();
-        areaPrint.innerHTML = contenidoOriginal;
-        cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    }, 250);
+        setTimeout(restaurarVista, 250);
+    }, 150);
 };
 
 function generarHTMLSemanaImpresion(idx) {
-    const sem = window.programaMes[idx];
+    const semanas = Array.isArray(window.programaMes) ? window.programaMes : [];
+    const sem = semanas[idx];
     if (!sem) return '';
 
-    cargarSemanaEnPlanilla(idx);
+    if (typeof window.cargarSemanaEnPlanilla === 'function') {
+        window.cargarSemanaEnPlanilla(idx);
+    }
+
     const cuerpoActual = document.getElementById('cuerpoTablaPlanilla');
-    const htmlCuerpo = cuerpoActual ? cuerpoActual.innerHTML : '';
+    const clonCuerpo = cuerpoActual ? cuerpoActual.cloneNode(true) : null;
+
+    if (clonCuerpo && cuerpoActual) {
+        const selectsOrig = cuerpoActual.querySelectorAll('select');
+        const selectsClon = clonCuerpo.querySelectorAll('select');
+        selectsOrig.forEach((sel, i) => {
+            if (selectsClon[i]) {
+                selectsClon[i].value = sel.value;
+            }
+        });
+    }
+
+    const htmlCuerpo = clonCuerpo ? clonCuerpo.innerHTML : '';
 
     return `
         <div class="semana-bloque-print">
