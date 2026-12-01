@@ -34,7 +34,7 @@ function formatearNumeroWhatsApp(telefonoRaw) {
  */
 function buscarHermanoEnTodasLasListas(nombreHermano) {
     if (!nombreHermano) return null;
-    const objetivo = nombreHermano.trim().toLowerCase();
+    const objetivo = String(nombreHermano).trim().toLowerCase();
 
     const fuentes = [
         typeof listaHermanos !== 'undefined' ? listaHermanos : null,
@@ -129,7 +129,7 @@ window.enviarWhatsAppIndividualAV = function(indexSemana, tipoDia, puestoKey) {
     texto += `- *Hermano/a:* ${nombreHermano}\n`;
     texto += `- *Función:* ${nombrePuesto}\n`;
     texto += `- *Reunión:* ${etiquetaReunion}\n`;
-    texto += `- *Semana:* ${semana.fecha}\n\n`;
+    texto += `- *Semana:* ${semana.fecha || '---'}\n\n`;
     texto += `Por favor, mandame un OK como respuesta`;
 
     const url = `https://wa.me/${numeroLimpio}?text=${encodeURIComponent(texto)}`;
@@ -152,7 +152,7 @@ window.enviarWhatsAppCuadrillaAV = function(indexSemana, tipoDia) {
     const etiquetaReunion = (tipoDia === 'ES') ? 'ENTRE SEMANA' : 'FIN DE SEMANA';
 
     let mensaje = `*ASIGNACIONES AV Y ACOMODADORES*\n`;
-    mensaje += `*Semana:* ${semana.fecha} (${etiquetaReunion})\n\n`;
+    mensaje += `*Semana:* ${semana.fecha || '---'} (${etiquetaReunion})\n\n`;
 
     let hayAsignados = false;
     const puestos = (Array.isArray(window.puestosConfigAV) && window.puestosConfigAV.length > 0)
@@ -218,10 +218,8 @@ window.enviarPlanillaCompletaAVAlGrupo = async function() {
         return;
     }
 
-    // Abrir ventana de WhatsApp en el acto del clic para evitar bloqueo de popups tras el await
     const winWa = window.open('about:blank', '_blank');
 
-    // Esperar a que termine de guardar en Supabase antes de enviar el enlace
     if (typeof window.guardarPlanillaAVEnSupabase === 'function') {
         await window.guardarPlanillaAVEnSupabase(true);
     }
