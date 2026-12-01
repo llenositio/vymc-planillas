@@ -83,3 +83,21 @@ export function formatRelativeDate(dateStr) {
   if (days === 1) return 'Hace 1 día';
   return `Hace ${days} días`;
 }
+export async function fetchAllRows(queryBuilderFn, pageSize = 1000) {
+  const allRows = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await queryBuilderFn().range(from, from + pageSize - 1);
+    if (error) {
+      console.error('fetchAllRows error:', error);
+      break;
+    }
+    const rows = data || [];
+    allRows.push(...rows);
+    if (rows.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return allRows;
+}
