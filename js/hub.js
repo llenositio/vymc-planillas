@@ -600,6 +600,58 @@ function etiquetaCategoria(cat) {
     return mapa[cat] || mapa.general;
 }
 
+async function renderizarPdfsEnCanvas(anuncios) {
+    const pdfjsLib = window.pdfjsLib;
+    if (!pdfjsLib) return;
+
+    if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    for (const item of anuncios) {
+        if (!item.pdf_url) continue;
+        const box = document.getElementById(`pdf-canvas-box-${item.id}`);
+        if (!box) continue;
+
+        try {
+            const loadingTask = pdfjsLib.getDocument({ url: item.pdf_url, withCredentials: false });
+            const pdf = await loadingTask.promise;
+            box.innerHTML = '';
+
+            const containerWidth = Math.max(260, box.clientWidth - 16);
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                const scale = Math.min(2.2, Math.max(0.85, containerWidth / unscaledViewport.width));
+                const viewport = page.getViewport({ scale });
+
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = Math.floor(viewport.width);
+                canvas.height = Math.floor(viewport.height);
+                canvas.className = 'w-full h-auto rounded-lg shadow-xs bg-white block';
+
+                box.appendChild(canvas);
+                await page.render({ canvasContext: ctx, viewport }).promise;
+            }
+        } catch (err) {
+            console.warn('No se pudo renderizar PDF en canvas:', err?.message || err);
+            box.innerHTML = `
+                <div class="text-center py-6 space-y-2">
+                    <p class="text-xs text-slate-600 font-semibold">No se pudo mostrar la vista previa directa en este navegador.</p>
+                    <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+                        <i class="fa-solid fa-file-pdf"></i>
+                        <span>Ver PDF completo</span>
+                    </a>
+                </div>
+            `;
+        }
+    }
+}
+
 window.cargarAnunciosCongregacion = async function () {
     const contenedor = document.getElementById('contenedorCuadritosAnuncios');
     if (!contenedor) return;
@@ -654,11 +706,9 @@ window.cargarAnunciosCongregacion = async function () {
 
         const pdfHtml = item.pdf_url
             ? `<div class="w-full space-y-2.5">
-                  <div class="w-full h-[72vh] min-h-[500px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                      <iframe src="${esc(item.pdf_url)}#view=FitH&zoom=page-width"
-                          title="${esc(item.pdf_nombre || 'Vista previa PDF')}"
-                          class="w-full h-full border-0"
-                          loading="lazy"></iframe>
+                  <div id="pdf-canvas-box-${esc(item.id)}"
+                      class="w-full max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-slate-100 p-2 space-y-3">
+                      <div class="text-xs text-slate-500 text-center py-6">Cargando páginas del PDF...</div>
                   </div>
                   <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
                       class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
@@ -705,6 +755,8 @@ window.cargarAnunciosCongregacion = async function () {
             </article>
         `;
     }).join('');
+
+    await renderizarPdfsEnCanvas(anuncios);
 };
 
 window.eliminarAnuncio = async function (anuncioId, pdfPath = '') {
