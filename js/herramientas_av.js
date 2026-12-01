@@ -1,13 +1,9 @@
 /**
- * Módulo de Herramientas Auxiliares para Planilla AV:
+ * Módulo unificado de Herramientas Auxiliares para Planilla AV:
  * - Buscador y resaltador en tiempo real por hermano
  * - Tabla resumen de conteo mensual (ES / FS / Total)
  */
 
-/**
- * Resalta en amarillo las asignaciones de un hermano buscado en #inputBuscarHermanoAV
- * y actualiza el contador en #textoConteoBuscadoAV
- */
 window.actualizarResaltadoBuscador = function() {
     const input = document.getElementById('inputBuscarHermanoAV');
     const textoConteo = document.getElementById('textoConteoBuscadoAV');
@@ -39,9 +35,6 @@ window.actualizarResaltadoBuscador = function() {
     }
 };
 
-/**
- * Genera y renderiza la tabla resumen de participación mensual en #contenedorTablaVerdeAV
- */
 window.renderizarTablaResumenAV = function() {
     const contenedor = document.getElementById('contenedorTablaVerdeAV');
     if (!contenedor) return;
