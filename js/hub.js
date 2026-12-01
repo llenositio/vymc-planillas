@@ -639,6 +639,11 @@ window.cargarAnunciosCongregacion = async function () {
             ? new Date(item.creado_en).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
             : '';
 
+        const tienePdf = Boolean(item.pdf_url);
+        const claseTarjeta = tienePdf
+            ? 'md:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition'
+            : 'bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition';
+
         const enlaceHtml = item.enlace_url
             ? `<a href="${esc(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
                   class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-xs">
@@ -648,17 +653,17 @@ window.cargarAnunciosCongregacion = async function () {
             : '';
 
         const pdfHtml = item.pdf_url
-            ? `<div class="w-full space-y-2">
-                  <div class="w-full h-80 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                      <iframe src="${esc(item.pdf_url)}#view=FitH"
+            ? `<div class="w-full space-y-2.5">
+                  <div class="w-full h-[72vh] min-h-[500px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                      <iframe src="${esc(item.pdf_url)}#view=FitH&zoom=page-width"
                           title="${esc(item.pdf_nombre || 'Vista previa PDF')}"
                           class="w-full h-full border-0"
                           loading="lazy"></iframe>
                   </div>
                   <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3 py-1.5 rounded-xl transition">
+                      class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
                       <i class="fa-solid fa-file-pdf text-rose-600"></i>
-                      <span class="truncate max-w-[220px]">${esc(item.pdf_nombre || 'Abrir PDF en otra pestaña')}</span>
+                      <span class="truncate max-w-[260px]">${esc(item.pdf_nombre || 'Abrir PDF en otra pestaña')}</span>
                   </a>
                </div>`
             : '';
@@ -671,7 +676,7 @@ window.cargarAnunciosCongregacion = async function () {
             : '';
 
         return `
-            <article class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition">
+            <article class="${claseTarjeta}">
                 <div class="space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${cat.clase}">
