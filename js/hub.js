@@ -648,11 +648,19 @@ window.cargarAnunciosCongregacion = async function () {
             : '';
 
         const pdfHtml = item.pdf_url
-            ? `<a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
-                  <i class="fa-solid fa-file-pdf text-rose-600"></i>
-                  <span class="truncate max-w-[180px]">${esc(item.pdf_nombre || 'Ver PDF')}</span>
-               </a>`
+            ? `<div class="w-full space-y-2">
+                  <div class="w-full h-80 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                      <iframe src="${esc(item.pdf_url)}#view=FitH"
+                          title="${esc(item.pdf_nombre || 'Vista previa PDF')}"
+                          class="w-full h-full border-0"
+                          loading="lazy"></iframe>
+                  </div>
+                  <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3 py-1.5 rounded-xl transition">
+                      <i class="fa-solid fa-file-pdf text-rose-600"></i>
+                      <span class="truncate max-w-[220px]">${esc(item.pdf_nombre || 'Abrir PDF en otra pestaña')}</span>
+                  </a>
+               </div>`
             : '';
 
         const borrarHtml = puedeBorrar
