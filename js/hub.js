@@ -38,7 +38,7 @@ const PESTANAS_POR_MODULO = {
     usuarios: ['usuarios']
 };
 
-const PESTANAS_TERRITORIOS_PUBLICADOR = ['terr_edificios', 'terr_manzanas'];
+const PESTANAS_TERRITORIOS_PUBLICADOR = ['terr_edificios', 'terr_manzanas', 'terr_salidas'];
 
 let moduloActivo = 'hub';
 let pestañaActiva = 'hub';
@@ -259,11 +259,12 @@ async function asegurarDatosTerritorios(force = false) {
 
     const tasks = [
         mods.loadBuildings(),
-        mods.loadBlocksAndFaces()
+        mods.loadBlocksAndFaces(),
+        mods.loadSchedulesAndPoints()
     ];
 
     if (!esPublicador()) {
-        tasks.push(mods.loadTelephonesBatch(), mods.loadSchedulesAndPoints());
+        tasks.push(mods.loadTelephonesBatch());
         if (mods.isTerrAdmin()) {
             tasks.push(mods.loadTerrAdminData(), mods.loadTerrStatistics());
         } else if (mods.canTerrAnnual()) {
@@ -298,11 +299,6 @@ function iniciarGpsTerritorios(mods) {
 }
 
 window.goToSalidasWithTerritories = async (territories = []) => {
-    if (esPublicador()) {
-        mostrarAviso('No tenés acceso a Salidas.', 'warning');
-        window.abrirModulo('territorios', 'terr_edificios');
-        return;
-    }
     const mods = await cargarModulosTerritorios();
     if (mods && Array.isArray(territories) && territories.length > 0) {
         mods.terrState.proposedTerritories = territories.map(String);
@@ -399,8 +395,8 @@ function actualizarSubnavegacion() {
         if (esPublicador()) {
             if (tabEdif) tabEdif.classList.remove('hidden');
             if (tabManz) tabManz.classList.remove('hidden');
+            if (tabSal) tabSal.classList.remove('hidden');
             if (tabTel) tabTel.classList.add('hidden');
-            if (tabSal) tabSal.classList.add('hidden');
             if (tabEst) tabEst.classList.add('hidden');
             if (tabAdm) tabAdm.classList.add('hidden');
         } else {
@@ -572,11 +568,11 @@ window.cambiarPestaña = async function (pestaña) {
             mods.renderEdificiosView(container);
         } else if (subTab === 'manzanas') {
             mods.renderManzanasView(container);
+        } else if (subTab === 'salidas') {
+            mods.renderSalidasView(container);
         } else if (subTab === 'telefonos' && !esPublicador()) {
             await mods.loadTelephonesBatch();
             mods.renderTelefonosView(container);
-        } else if (subTab === 'salidas' && !esPublicador()) {
-            mods.renderSalidasView(container);
         } else if (subTab === 'estadisticas' && !esPublicador() && mods.isTerrAdmin()) {
             await mods.loadTerrStatistics();
             mods.renderTerrEstadisticasView(container);
