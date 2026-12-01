@@ -3,31 +3,44 @@ function puedeEditarPlanillaVyMC() {
     return ['super_admin', 'admin_congregacion', 'editor_vymc'].includes(window.rolUsuarioActual);
 }
 
+function escaparAtributoHTML(valor) {
+    return String(valor ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
 /* RENDERIZADO DE PLANILLA SEMANAL */
 window.renderizarSelectorSemanas = function() {
     const contenedor = document.getElementById('selectorSemanas');
     if (!contenedor) return;
     contenedor.innerHTML = '';
 
-    window.programaMes.forEach((sem, idx) => {
+    (window.programaMes || []).forEach((sem, idx) => {
         const btn = document.createElement('button');
+        btn.type = 'button';
         const activa = idx === window.semanaActivaIdx;
         btn.className = `px-3 py-1 rounded-md text-xs font-bold transition ${activa ? 'bg-amber-600 text-white shadow' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'}`;
         btn.innerText = `Sem ${idx + 1}${sem.semana && sem.semana !== 'FECHA' ? ': ' + sem.semana : ''}`;
-        btn.onclick = () => cargarSemanaEnPlanilla(idx);
+        btn.onclick = () => window.cargarSemanaEnPlanilla(idx);
         contenedor.appendChild(btn);
     });
 };
 
 window.cargarSemanaEnPlanilla = function(idx) {
-    if (!window.programaMes[idx]) return;
+    if (!Array.isArray(window.programaMes) || !window.programaMes[idx]) return;
     window.semanaActivaIdx = idx;
     const sem = window.programaMes[idx];
+    if (!Array.isArray(sem.canciones)) sem.canciones = ["", "", ""];
+    if (!Array.isArray(sem.partes)) sem.partes = [];
+
     const puedeEditar = puedeEditarPlanillaVyMC();
     const ceAttr = puedeEditar ? 'true' : 'false';
     const disAttr = puedeEditar ? '' : 'disabled';
 
-    renderizarSelectorSemanas();
+    window.renderizarSelectorSemanas();
 
     const radios = document.getElementsByName('tipoSemana');
     radios.forEach(r => {
@@ -43,21 +56,23 @@ window.cargarSemanaEnPlanilla = function(idx) {
 
     const banner = document.getElementById('bannerEventoEspecial');
     const tabla = document.getElementById('tablaPlanillaCompleta');
-    
+
     if (sem.tipoSemana === 'asamblea' || sem.tipoSemana === 'conmemoracion') {
-        banner.classList.remove('hidden');
-        tabla.classList.add('hidden');
-        if (sem.tipoSemana === 'asamblea') {
-            banner.className = "mb-4 p-8 rounded-xl text-center font-black text-xl bg-red-100 text-red-900 border-2 border-red-300 uppercase tracking-wider";
-            banner.innerHTML = `<i class="fa-solid fa-building-columns text-3xl block mb-2"></i> Semana de Asamblea Regional o de Circuito<br><span class="text-sm font-semibold">No se celebran reuniones entre semana ni de fin de semana en el Salón del Reino.</span>`;
-        } else {
-            banner.className = "mb-4 p-8 rounded-xl text-center font-black text-xl bg-purple-100 text-purple-900 border-2 border-purple-300 uppercase tracking-wider";
-            banner.innerHTML = `<i class="fa-solid fa-wine-glass text-3xl block mb-2"></i> Semana de la Conmemoración de la Muerte de Cristo<br><span class="text-sm font-semibold">Programa especial de la Conmemoración.</span>`;
+        if (banner) {
+            banner.classList.remove('hidden');
+            if (sem.tipoSemana === 'asamblea') {
+                banner.className = "mb-4 p-8 rounded-xl text-center font-black text-xl bg-red-100 text-red-900 border-2 border-red-300 uppercase tracking-wider";
+                banner.innerHTML = `<i class="fa-solid fa-building-columns text-3xl block mb-2"></i> Semana de Asamblea Regional o de Circuito<br><span class="text-sm font-semibold">No se celebran reuniones entre semana ni de fin de semana en el Salón del Reino.</span>`;
+            } else {
+                banner.className = "mb-4 p-8 rounded-xl text-center font-black text-xl bg-purple-100 text-purple-900 border-2 border-purple-300 uppercase tracking-wider";
+                banner.innerHTML = `<i class="fa-solid fa-wine-glass text-3xl block mb-2"></i> Semana de la Conmemoración de la Muerte de Cristo<br><span class="text-sm font-semibold">Programa especial de la Conmemoración.</span>`;
+            }
         }
+        if (tabla) tabla.classList.add('hidden');
         return;
     } else {
-        banner.classList.add('hidden');
-        tabla.classList.remove('hidden');
+        if (banner) banner.classList.add('hidden');
+        if (tabla) tabla.classList.remove('hidden');
     }
 
     const thead = document.getElementById('cabeceraTablaPlanilla');
@@ -67,8 +82,8 @@ window.cargarSemanaEnPlanilla = function(idx) {
     thead.innerHTML = `
         <tr>
             <th colspan="11" class="py-1.5 text-center bg-slate-100 border-b-2 border-slate-900 font-black text-xs sm:text-sm text-slate-900">
-                Semana del <span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoSemana('semana', this.innerText)" class="editable-field uppercase">${sem.semana}</span> , 
-                <span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoSemana('lectura', this.innerText)" class="editable-field uppercase">${sem.lectura}</span>
+                Semana del <span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoSemana('semana', this.innerText)" class="editable-field uppercase">${sem.semana || ''}</span> , 
+                <span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoSemana('lectura', this.innerText)" class="editable-field uppercase">${sem.lectura || ''}</span>
             </th>
         </tr>
     `;
@@ -80,7 +95,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
         <tr>
             <td class="c-tiempo">1 min</td>
             <td class="font-medium" colspan="2">
-                Canción N° <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.canciones[0] || ''}" onchange="actualizarCancion(0, this.value)">. Presidencia: Palabras de introducción.
+                Canción N° <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.canciones[0] || '')}" onchange="actualizarCancion(0, this.value)">. Presidencia: Palabras de introducción.
             </td>
             <td colspan="7" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs">
                 <div class="flex items-center justify-center gap-1">
@@ -123,7 +138,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                     <th class="bg-tesoros text-white c-tiempo"><i class="fa-solid fa-gem text-xs"></i></th>
                     <th colspan="9" class="bg-tesoros text-white py-1 text-center text-xs font-extrabold uppercase tracking-wider">Tesoros de la Biblia</th>
                     <th class="bg-tesoros text-white text-center no-print">
-                        ${puedeEditar ? `<button onclick="agregarParteSeccion('tesoros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
+                        ${puedeEditar ? `<button type="button" onclick="agregarParteSeccion('tesoros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
                     </th>
                 </tr>
             `;
@@ -155,7 +170,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                         <th class="bg-maestros text-white c-tiempo"><i class="fa-solid fa-wheat-awn text-xs"></i></th>
                         <th colspan="9" class="bg-maestros text-white py-1 text-center text-xs font-extrabold uppercase tracking-wider">Seamos mejores maestros</th>
                         <th class="bg-maestros text-white text-center no-print">
-                            ${puedeEditar ? `<button onclick="agregarParteSeccion('maestros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
+                            ${puedeEditar ? `<button type="button" onclick="agregarParteSeccion('maestros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
                         </th>
                     </tr>
                 `;
@@ -165,7 +180,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                         <th class="bg-maestros text-white c-tiempo"><i class="fa-solid fa-wheat-awn text-xs"></i></th>
                         ${subcabeceraSalas}
                         <th class="bg-maestros text-white text-center no-print">
-                            ${puedeEditar ? `<button onclick="agregarParteSeccion('maestros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
+                            ${puedeEditar ? `<button type="button" onclick="agregarParteSeccion('maestros')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
                         </th>
                     </tr>
                 `;
@@ -181,12 +196,12 @@ window.cargarSemanaEnPlanilla = function(idx) {
                     </th>
                     <th colspan="9" class="bg-vida text-white py-1 text-center text-xs font-extrabold uppercase tracking-wider">Nuestra vida cristiana</th>
                     <th class="bg-vida text-white text-center no-print">
-                        ${puedeEditar ? `<button onclick="agregarParteSeccion('vida')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
+                        ${puedeEditar ? `<button type="button" onclick="agregarParteSeccion('vida')" class="text-white hover:text-amber-300 text-xs" title="Agregar parte"><i class="fa-solid fa-plus"></i></button>` : ''}
                     </th>
                 </tr>
                 <tr>
                     <td class="px-2 font-bold" colspan="10">
-                        Canción Nº: <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.canciones[1] || ''}" onchange="actualizarCancion(1, this.value)">
+                        Canción Nº: <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.canciones[1] || '')}" onchange="actualizarCancion(1, this.value)">
                     </td>
                     <td class="no-print"></td>
                 </tr>
@@ -196,17 +211,18 @@ window.cargarSemanaEnPlanilla = function(idx) {
 
         // DETERMINAR CATEGORÍA AUTOMÁTICA
         let catSelect = 'nvc';
+        const tituloParte = parte.tit || '';
         if (parte.seccion === 'tesoros') {
-            if (parte.tit.startsWith('1.')) catSelect = 'disc';
-            else if (parte.tit.startsWith('2.')) catSelect = 'perlas';
-            else if (parte.tit.startsWith('3.') || parte.tit.toLowerCase().includes('lectura')) catSelect = 'lec';
+            if (tituloParte.startsWith('1.')) catSelect = 'disc';
+            else if (tituloParte.startsWith('2.')) catSelect = 'perlas';
+            else if (tituloParte.startsWith('3.') || tituloParte.toLowerCase().includes('lectura')) catSelect = 'lec';
         } else if (parte.seccion === 'maestros') {
             catSelect = 'smm';
         } else if (parte.seccion === 'vida') {
             if (esEstudioBiblico) catSelect = 'eb';
         }
 
-        const llevaAyudante = (parte.seccion === 'maestros' && !parte.tit.toLowerCase().includes('discurso'));
+        const llevaAyudante = (parte.seccion === 'maestros' && !tituloParte.toLowerCase().includes('discurso'));
 
         let celdasAsignacionHTML = '';
 
@@ -239,7 +255,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
                                 ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayud. A')}
-                                ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + parte.tit, 'Sala Principal')}
+                                ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                             </div>` : ''}
                         </div>
                     </td>
@@ -252,7 +268,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
                                 ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, catSelect, parte.asigBAyudante, 'Ayud. B')}
-                                ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + parte.tit, 'Sala Auxiliar B')}
+                                ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar B')}
                             </div>` : ''}
                         </div>
                     </td>
@@ -268,7 +284,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
                                 ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayu. A')}
-                                ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + parte.tit, 'Sala Principal')}
+                                ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                             </div>` : ''}
                         </div>
                     </td>
@@ -281,7 +297,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
                                 ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, catSelect, parte.asigBAyudante, 'Ayu. B')}
-                                ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + parte.tit, 'Sala Auxiliar B')}
+                                ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar B')}
                             </div>` : ''}
                         </div>
                     </td>
@@ -294,7 +310,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
                                 ${crearSelectHTML(`sel-parteC-ayu-${pIdx}`, catSelect, parte.asigCAyudante, 'Ayu. C')}
-                                ${crearBotonWhatsAppHTML(parte.asigCAyudante, parte.asigC, 'Ayudante en: ' + parte.tit, 'Sala Auxiliar C')}
+                                ${crearBotonWhatsAppHTML(parte.asigCAyudante, parte.asigC, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar C')}
                             </div>` : ''}
                         </div>
                     </td>
@@ -312,7 +328,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                     <td colspan="3" class="font-black uppercase text-amber-950 bg-amber-100/50 text-center text-xs">
                         <div class="flex items-center justify-center gap-1">
                             ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayudante')}
-                            ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + parte.tit, 'Sala Principal')}
+                            ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                         </div>
                     </td>
                 `;
@@ -330,13 +346,13 @@ window.cargarSemanaEnPlanilla = function(idx) {
 
         filasHTML += `
             <tr>
-                <td class="c-tiempo"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 't', this.innerText)" class="editable-field">${parte.t}</span></td>
-                <td class="font-medium"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 'tit', this.innerText)" class="editable-field">${parte.tit}</span></td>
-                <td class="text-slate-600"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 'desc', this.innerText)" class="editable-field">${parte.desc}</span></td>
+                <td class="c-tiempo"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 't', this.innerText)" class="editable-field">${parte.t || ''}</span></td>
+                <td class="font-medium"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 'tit', this.innerText)" class="editable-field">${parte.tit || ''}</span></td>
+                <td class="text-slate-600"><span contenteditable="${ceAttr}" onpaste="limpiarTextoPegado(event)" onblur="actualizarCampoParte(${pIdx}, 'desc', this.innerText)" class="editable-field">${parte.desc || ''}</span></td>
                 ${celdasAsignacionHTML}
                 <td class="text-center no-print w-8">
                     ${puedeEditar ? `
-                    <button onclick="eliminarParte(${pIdx})" class="text-rose-500 hover:text-rose-700 transition p-1" title="Eliminar esta fila">
+                    <button type="button" onclick="eliminarParte(${pIdx})" class="text-rose-500 hover:text-rose-700 transition p-1" title="Eliminar esta fila">
                         <i class="fa-solid fa-trash-can"></i>
                     </button>` : ''}
                 </td>
@@ -372,7 +388,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                 </td>
                 <td colspan="7" class="font-bold text-blue-950 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
-                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${sem.asigViajanteEntreSemana || ''}" onchange="actualizarCampoSemana('asigViajanteEntreSemana', this.value)">
+                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${escaparAtributoHTML(sem.asigViajanteEntreSemana || '')}" onchange="actualizarCampoSemana('asigViajanteEntreSemana', this.value)">
                         ${crearBotonWhatsAppHTML(sem.asigViajanteEntreSemana, '', temaViajanteSem)}
                     </div>
                 </td>
@@ -381,7 +397,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
             <tr>
                 <td class="c-tiempo"></td>
                 <td class="font-medium" colspan="2">
-                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.canciones[2] || ''}" onchange="actualizarCancion(2, this.value)"> y oración:
+                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.canciones[2] || '')}" onchange="actualizarCancion(2, this.value)"> y oración:
                 </td>
                 <td colspan="7" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
@@ -402,7 +418,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                 <td class="px-2 font-bold py-1.5" colspan="3">
                     <div class="flex items-center flex-wrap gap-1">
                         <span>Domingo, presidencia, canción N°</span>
-                        <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.cancionDomIni || ''}" onchange="actualizarCampoSemana('cancionDomIni', this.value)">
+                        <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.cancionDomIni || '')}" onchange="actualizarCampoSemana('cancionDomIni', this.value)">
                         <span>y oración</span>
                     </div>
                 </td>
@@ -421,7 +437,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                 </td>
                 <td colspan="7" class="font-bold text-blue-950 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
-                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${sem.asigViajanteDiscPub || ''}" onchange="actualizarCampoSemana('asigViajanteDiscPub', this.value)">
+                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${escaparAtributoHTML(sem.asigViajanteDiscPub || '')}" onchange="actualizarCampoSemana('asigViajanteDiscPub', this.value)">
                         ${crearBotonWhatsAppHTML(sem.asigViajanteDiscPub, '', temaDiscPub)}
                     </div>
                 </td>
@@ -430,7 +446,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
             <tr class="bg-blue-50/30">
                 <td class="c-tiempo">3 min</td>
                 <td class="px-2 font-medium" colspan="9">
-                    Canción N° <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.cancionDomMid || ''}" onchange="actualizarCampoSemana('cancionDomMid', this.value)">
+                    Canción N° <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.cancionDomMid || '')}" onchange="actualizarCampoSemana('cancionDomMid', this.value)">
                 </td>
                 <td class="no-print"></td>
             </tr>
@@ -452,7 +468,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                 </td>
                 <td colspan="7" class="font-bold text-blue-950 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
-                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${sem.asigViajanteDiscFin || ''}" onchange="actualizarCampoSemana('asigViajanteDiscFin', this.value)">
+                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-full text-blue-950 font-bold text-xs" placeholder="Nombre y apellido" value="${escaparAtributoHTML(sem.asigViajanteDiscFin || '')}" onchange="actualizarCampoSemana('asigViajanteDiscFin', this.value)">
                         ${crearBotonWhatsAppHTML(sem.asigViajanteDiscFin, '', temaDiscFin)}
                     </div>
                 </td>
@@ -461,12 +477,12 @@ window.cargarSemanaEnPlanilla = function(idx) {
             <tr class="bg-blue-50/30">
                 <td class="c-tiempo">3 min</td>
                 <td class="px-2 font-medium" colspan="2">
-                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.cancionDomFin || ''}" onchange="actualizarCampoSemana('cancionDomFin', this.value)"> y oración
+                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.cancionDomFin || '')}" onchange="actualizarCampoSemana('cancionDomFin', this.value)"> y oración
                 </td>
                 <td colspan="7" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
                         ${crearSelectHTML('sel-oracionDomFin', 'orac', sem.asigOracionDomFin)}
-                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-40 border-b border-slate-400 text-blue-950 font-bold text-xs" placeholder="O escribir nombre..." value="${sem.asigOracionDomFin || ''}" onchange="actualizarCampoSemana('asigOracionDomFin', this.value)">
+                        <input type="text" ${disAttr} style="text-transform: none;" class="input-inline w-40 border-b border-slate-400 text-blue-950 font-bold text-xs" placeholder="O escribir nombre..." value="${escaparAtributoHTML(sem.asigOracionDomFin || '')}" onchange="actualizarCampoSemana('asigOracionDomFin', this.value)">
                         ${crearBotonWhatsAppHTML(sem.asigOracionDomFin, '', 'Oración final (Domingo)')}
                     </div>
                 </td>
@@ -489,7 +505,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
             <tr>
                 <td class="c-tiempo"></td>
                 <td class="font-medium" colspan="2">
-                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${sem.canciones[2] || ''}" onchange="actualizarCancion(2, this.value)"> y oración:
+                    Canción Nº <input type="text" ${disAttr} class="input-inline w-8 border-b border-slate-400" value="${escaparAtributoHTML(sem.canciones[2] || '')}" onchange="actualizarCancion(2, this.value)"> y oración:
                 </td>
                 <td colspan="7" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs">
                     <div class="flex items-center justify-center gap-1">
@@ -531,21 +547,28 @@ window.cargarSemanaEnPlanilla = function(idx) {
 /* ACCIONES DE EDICIÓN */
 window.actualizarCampoSemana = function(campo, valor) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx][campo] = valor.trim();
-    if (campo === 'semana') renderizarSelectorSemanas();
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
+    sem[campo] = String(valor ?? '').trim();
+    if (campo === 'semana') window.renderizarSelectorSemanas();
+    window.notificarYGuardarAutosave();
 };
 
 window.actualizarCancion = function(idxCancion, valor) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx].canciones[idxCancion] = valor.trim();
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
+    if (!Array.isArray(sem.canciones)) sem.canciones = ["", "", ""];
+    sem.canciones[idxCancion] = String(valor ?? '').trim();
+    window.notificarYGuardarAutosave();
 };
 
 window.actualizarCampoParte = function(idxParte, campo, valor) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx].partes[idxParte][campo] = valor.trim();
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem || !Array.isArray(sem.partes) || !sem.partes[idxParte]) return;
+    sem.partes[idxParte][campo] = String(valor ?? '').trim();
+    window.notificarYGuardarAutosave();
 };
 
 window.guardarAsignacionSemana = function(idSelect) {
@@ -554,6 +577,7 @@ window.guardarAsignacionSemana = function(idSelect) {
     if (!el) return;
     const val = el.value;
     const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
 
     if (idSelect === 'sel-presidencia') sem.presidencia = val;
     else if (idSelect === 'sel-oracionIni') sem.oracionIni = val;
@@ -564,45 +588,53 @@ window.guardarAsignacionSemana = function(idSelect) {
     else if (idSelect === 'sel-conductorAtalaya') sem.asigConductorAtalaya = val;
     else if (idSelect === 'sel-oracionDomFin') sem.asigOracionDomFin = val;
     else if (idSelect.startsWith('sel-parte-ayu-')) {
-        const idx = parseInt(idSelect.replace('sel-parte-ayu-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asigAyudante = val;
+        const idx = parseInt(idSelect.replace('sel-parte-ayu-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asigAyudante = val;
     } else if (idSelect.startsWith('sel-parteB-ayu-')) {
-        const idx = parseInt(idSelect.replace('sel-parteB-ayu-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asigBAyudante = val;
+        const idx = parseInt(idSelect.replace('sel-parteB-ayu-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asigBAyudante = val;
     } else if (idSelect.startsWith('sel-parteC-ayu-')) {
-        const idx = parseInt(idSelect.replace('sel-parteC-ayu-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asigCAyudante = val;
+        const idx = parseInt(idSelect.replace('sel-parteC-ayu-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asigCAyudante = val;
     } else if (idSelect.startsWith('sel-parteB-')) {
-        const idx = parseInt(idSelect.replace('sel-parteB-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asigB = val;
+        const idx = parseInt(idSelect.replace('sel-parteB-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asigB = val;
     } else if (idSelect.startsWith('sel-parteC-')) {
-        const idx = parseInt(idSelect.replace('sel-parteC-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asigC = val;
+        const idx = parseInt(idSelect.replace('sel-parteC-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asigC = val;
     } else if (idSelect.startsWith('sel-parte-')) {
-        const idx = parseInt(idSelect.replace('sel-parte-', ''));
-        if (sem.partes[idx]) sem.partes[idx].asig = val;
+        const idx = parseInt(idSelect.replace('sel-parte-', ''), 10);
+        if (sem.partes && sem.partes[idx]) sem.partes[idx].asig = val;
     }
 
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.actualizarTipoSemana = function(nuevoTipo) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx].tipoSemana = nuevoTipo;
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
+    sem.tipoSemana = nuevoTipo;
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.cambiarNumSalasSemana = function(num) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx].numSalas = parseInt(num);
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
+    sem.numSalas = parseInt(num, 10) || 1;
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.agregarParteSeccion = function(seccion) {
     if (!puedeEditarPlanillaVyMC()) return;
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem) return;
+    if (!Array.isArray(sem.partes)) sem.partes = [];
+
     const nueva = {
         seccion: seccion,
         t: "5 min",
@@ -612,7 +644,7 @@ window.agregarParteSeccion = function(seccion) {
         asig: ""
     };
 
-    const partes = window.programaMes[window.semanaActivaIdx].partes;
+    const partes = sem.partes;
 
     if (seccion === 'vida') {
         const idxEstudio = partes.findIndex(p =>
@@ -620,8 +652,8 @@ window.agregarParteSeccion = function(seccion) {
         );
         if (idxEstudio !== -1) {
             partes.splice(idxEstudio, 0, nueva);
-            cargarSemanaEnPlanilla(window.semanaActivaIdx);
-            notificarYGuardarAutosave();
+            window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+            window.notificarYGuardarAutosave();
             return;
         }
     }
@@ -639,36 +671,39 @@ window.agregarParteSeccion = function(seccion) {
         partes.push(nueva);
     }
 
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.eliminarParte = function(idxParte) {
     if (!puedeEditarPlanillaVyMC()) return;
-    window.programaMes[window.semanaActivaIdx].partes.splice(idxParte, 1);
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    const sem = window.programaMes[window.semanaActivaIdx];
+    if (!sem || !Array.isArray(sem.partes)) return;
+    sem.partes.splice(idxParte, 1);
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.agregarNuevaSemana = function() {
     if (!puedeEditarPlanillaVyMC()) return;
+    if (!Array.isArray(window.programaMes)) window.programaMes = [];
     window.programaMes.push(crearEstructuraSemanaEjemplo());
     window.semanaActivaIdx = window.programaMes.length - 1;
-    cargarSemanaEnPlanilla(window.semanaActivaIdx);
-    notificarYGuardarAutosave();
+    window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    window.notificarYGuardarAutosave();
 };
 
 window.eliminarSemanaActiva = function() {
     if (!puedeEditarPlanillaVyMC()) return;
-    if (window.programaMes.length <= 1) {
+    if (!Array.isArray(window.programaMes) || window.programaMes.length <= 1) {
         alert("Debe haber al menos una semana en el programa.");
         return;
     }
     if (confirm("¿Eliminar esta semana del programa?")) {
         window.programaMes.splice(window.semanaActivaIdx, 1);
         window.semanaActivaIdx = 0;
-        cargarSemanaEnPlanilla(0);
-        notificarYGuardarAutosave();
+        window.cargarSemanaEnPlanilla(0);
+        window.notificarYGuardarAutosave();
     }
 };
 
@@ -677,8 +712,8 @@ window.resetearPlanillaMes = function() {
     if (confirm("¿Restaurar la planilla mensual a sus valores por defecto?")) {
         inicializarMesDefault(4);
         window.semanaActivaIdx = 0;
-        cargarSemanaEnPlanilla(0);
-        notificarYGuardarAutosave();
+        window.cargarSemanaEnPlanilla(0);
+        window.notificarYGuardarAutosave();
     }
 };
 
@@ -686,7 +721,7 @@ window.guardarMesManual = function() {
     if (!puedeEditarPlanillaVyMC()) return;
     const input = document.getElementById('inputNombreMes');
     if (input) window.nombreMesGlobal = input.value.trim().toUpperCase();
-    notificarYGuardarAutosave();
+    window.notificarYGuardarAutosave();
 };
 
 /* GUARDADO SILENCIOSO EN SUPABASE (INCLUYE SNAPSHOT PÚBLICO) */
