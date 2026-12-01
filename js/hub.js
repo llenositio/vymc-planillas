@@ -20,7 +20,7 @@ const MODULOS_POR_ROL = {
     mensajero_acomodador: ['av', 'anuncios'],
     mensajero_territorios: ['territorios', 'anuncios'],
     conductor: ['territorios', 'anuncios'],
-    publicador: ['anuncios']
+    publicador: ['territorios', 'anuncios']
 };
 
 const PESTANAS_POR_MODULO = {
@@ -37,6 +37,8 @@ const PESTANAS_POR_MODULO = {
     anuncios: ['anuncios'],
     usuarios: ['usuarios']
 };
+
+const PESTANAS_TERRITORIOS_PUBLICADOR = ['terr_edificios', 'terr_manzanas'];
 
 let moduloActivo = 'hub';
 let pestañaActiva = 'hub';
@@ -132,6 +134,10 @@ function obtenerRol() {
     );
 }
 
+function esPublicador() {
+    return obtenerRol() === 'publicador';
+}
+
 function obtenerCongregacionId() {
     return (
         window.congregacionIdActual ||
@@ -156,6 +162,7 @@ function getSupabaseClient() {
 export function puedeVerModulo(modulo) {
     if (modulo === 'hub') return true;
     if (modulo === 'usuarios') {
+        if (esPublicador()) return false;
         const rol = obtenerRol();
         return ['super_admin', 'superadmin', 'admin_congregacion', 'admin'].includes(rol);
     }
@@ -166,6 +173,17 @@ export function puedeVerModulo(modulo) {
 
 export function puedeGestionarAnuncios() {
     return ROLES_GESTION_ANUNCIOS.has(obtenerRol());
+}
+
+function puedeAccederPestanaTerritorios(pestaña, mods = null) {
+    if (!pestaña.startsWith('terr_')) return true;
+    if (esPublicador()) {
+        return PESTANAS_TERRITORIOS_PUBLICADOR.includes(pestaña);
+    }
+    if (pestaña === 'terr_estadisticas' || pestaña === 'terr_admin') {
+        return Boolean(mods?.isTerrAdmin && mods.isTerrAdmin());
+    }
+    return true;
 }
 
 function sincronizarEstadoTerritorios() {
@@ -241,15 +259,16 @@ async function asegurarDatosTerritorios(force = false) {
 
     const tasks = [
         mods.loadBuildings(),
-        mods.loadBlocksAndFaces(),
-        mods.loadTelephonesBatch(),
-        mods.loadSchedulesAndPoints()
+        mods.loadBlocksAndFaces()
     ];
 
-    if (mods.isTerrAdmin()) {
-        tasks.push(mods.loadTerrAdminData(), mods.loadTerrStatistics());
-    } else if (mods.canTerrAnnual()) {
-        tasks.push(mods.loadAnnualReviewData());
+    if (!esPublicador()) {
+        tasks.push(mods.loadTelephonesBatch(), mods.loadSchedulesAndPoints());
+        if (mods.isTerrAdmin()) {
+            tasks.push(mods.loadTerrAdminData(), mods.loadTerrStatistics());
+        } else if (mods.canTerrAnnual()) {
+            tasks.push(mods.loadAnnualReviewData());
+        }
     }
 
     await Promise.all(tasks);
@@ -269,7 +288,7 @@ function iniciarGpsTerritorios(mods) {
             window.dispatchEvent(
                 new CustomEvent('user-location-updated', { detail: mods.terrState.userLocation })
             );
-            if (typeof mods.checkDnvProximityAlert === 'function') {
+            if (!esPublicador() && typeof mods.checkDnvProximityAlert === 'function') {
                 mods.checkDnvProximityAlert(pos.coords.latitude, pos.coords.longitude);
             }
         },
@@ -279,6 +298,11 @@ function iniciarGpsTerritorios(mods) {
 }
 
 window.goToSalidasWithTerritories = async (territories = []) => {
+    if (esPublicador()) {
+        mostrarAviso('No tenés acceso a Salidas.', 'warning');
+        window.abrirModulo('territorios', 'terr_edificios');
+        return;
+    }
     const mods = await cargarModulosTerritorios();
     if (mods && Array.isArray(territories) && territories.length > 0) {
         mods.terrState.proposedTerritories = territories.map(String);
@@ -363,13 +387,29 @@ function actualizarSubnavegacion() {
         tituloHeader.textContent = titulos[moduloActivo] || 'Portal Congregacional';
     }
 
-    if (moduloActivo === 'territorios' && terrModulos?.isTerrAdmin) {
+    if (moduloActivo === 'territorios') {
         sincronizarEstadoTerritorios();
-        const adminTerr = terrModulos.isTerrAdmin();
+        const tabEdif = document.getElementById('tab-terr_edificios');
+        const tabManz = document.getElementById('tab-terr_manzanas');
+        const tabTel = document.getElementById('tab-terr_telefonos');
+        const tabSal = document.getElementById('tab-terr_salidas');
         const tabEst = document.getElementById('tab-terr_estadisticas');
         const tabAdm = document.getElementById('tab-terr_admin');
-        if (tabEst) tabEst.classList.toggle('hidden', !adminTerr);
-        if (tabAdm) tabAdm.classList.toggle('hidden', !adminTerr);
+
+        if (esPublicador()) {
+            if (tabEdif) tabEdif.classList.remove('hidden');
+            if (tabManz) tabManz.classList.remove('hidden');
+            if (tabTel) tabTel.classList.add('hidden');
+            if (tabSal) tabSal.classList.add('hidden');
+            if (tabEst) tabEst.classList.add('hidden');
+            if (tabAdm) tabAdm.classList.add('hidden');
+        } else {
+            if (tabTel) tabTel.classList.remove('hidden');
+            if (tabSal) tabSal.classList.remove('hidden');
+            const adminTerr = Boolean(terrModulos?.isTerrAdmin && terrModulos.isTerrAdmin());
+            if (tabEst) tabEst.classList.toggle('hidden', !adminTerr);
+            if (tabAdm) tabAdm.classList.toggle('hidden', !adminTerr);
+        }
     }
 }
 
@@ -418,7 +458,9 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
             window.irAlHub();
             return;
         }
-        if (!mods.isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
+        if (esPublicador() && !PESTANAS_TERRITORIOS_PUBLICADOR.includes(destino)) {
+            destino = 'terr_edificios';
+        } else if (!mods.isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
             destino = 'terr_edificios';
         }
         mods.terrState.currentTab = destino.replace('terr_', '');
@@ -442,6 +484,15 @@ window.cambiarPestaña = async function (pestaña) {
         mostrarAviso('Acceso restringido para tu rol.', 'warning');
         window.irAlHub();
         return;
+    }
+
+    if (pestaña.startsWith('terr_')) {
+        const mods = await asegurarDatosTerritorios();
+        if (!puedeAccederPestanaTerritorios(pestaña, mods)) {
+            mostrarAviso('No tenés permiso para acceder a esa sección de Territorios.', 'warning');
+            pestaña = 'terr_edificios';
+            moduloDestino = 'territorios';
+        }
     }
 
     moduloActivo = moduloDestino;
@@ -521,15 +572,15 @@ window.cambiarPestaña = async function (pestaña) {
             mods.renderEdificiosView(container);
         } else if (subTab === 'manzanas') {
             mods.renderManzanasView(container);
-        } else if (subTab === 'telefonos') {
+        } else if (subTab === 'telefonos' && !esPublicador()) {
             await mods.loadTelephonesBatch();
             mods.renderTelefonosView(container);
-        } else if (subTab === 'salidas') {
+        } else if (subTab === 'salidas' && !esPublicador()) {
             mods.renderSalidasView(container);
-        } else if (subTab === 'estadisticas' && mods.isTerrAdmin()) {
+        } else if (subTab === 'estadisticas' && !esPublicador() && mods.isTerrAdmin()) {
             await mods.loadTerrStatistics();
             mods.renderTerrEstadisticasView(container);
-        } else if (subTab === 'admin' && mods.isTerrAdmin()) {
+        } else if (subTab === 'admin' && !esPublicador() && mods.isTerrAdmin()) {
             await mods.loadTerrAdminData();
             mods.renderTerrAdminView(container, async () => {
                 await asegurarDatosTerritorios(true);
@@ -538,7 +589,7 @@ window.cambiarPestaña = async function (pestaña) {
         }
     }
 
-    if (pestaña === 'usuarios' && typeof window.cargarGestionUsuarios === 'function') {
+    if (pestaña === 'usuarios' && !esPublicador() && typeof window.cargarGestionUsuarios === 'function') {
         window.cargarGestionUsuarios();
     }
 };
