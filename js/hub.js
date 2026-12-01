@@ -1,13 +1,3 @@
-import { state as terrState, isAdmin as isTerrAdmin, canManageAnnualReviews as canTerrAnnual } from './territorios/state.js';
-import { loadBuildings, renderEdificiosView } from './territorios/edificios.js';
-import { loadBlocksAndFaces, renderManzanasView, checkDnvProximityAlert } from './territorios/manzanas.js';
-import { loadTelephonesBatch, renderTelefonosView } from './territorios/telefonos.js';
-import { loadSchedulesAndPoints, renderSalidasView } from './territorios/salidas.js';
-import { loadStatistics as loadTerrStatistics, renderEstadisticasView as renderTerrEstadisticasView } from './territorios/estadisticas.js';
-import { loadAdminData as loadTerrAdminData, renderAdminView as renderTerrAdminView } from './territorios/admin.js';
-import { loadAnnualReviewData } from './territorios/revision-anual.js';
-import { showToast as terrToast, escapeHtml as terrEscapeHtml } from './territorios/ui-helpers.js';
-
 const ROLES_GESTION_ANUNCIOS = new Set([
     'super_admin',
     'superadmin',
@@ -51,15 +41,93 @@ const PESTANAS_POR_MODULO = {
 let moduloActivo = 'hub';
 let pestañaActiva = 'hub';
 let archivoPdfSeleccionado = null;
+let terrModulos = null;
 let terrDataLoadedForCong = null;
 let gpsWatchId = null;
+
+function escapeHtmlFallback(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+async function cargarModulosTerritorios() {
+    if (terrModulos) return terrModulos;
+    try {
+        const [
+            stateMod,
+            edifMod,
+            manzMod,
+            telMod,
+            salMod,
+            estMod,
+            admMod,
+            revMod,
+            uiMod
+        ] = await Promise.all([
+            import('./territorios/state.js'),
+            import('./territorios/edificios.js'),
+            import('./territorios/manzanas.js'),
+            import('./territorios/telefonos.js'),
+            import('./territorios/salidas.js'),
+            import('./territorios/estadisticas.js'),
+            import('./territorios/admin.js'),
+            import('./territorios/revision-anual.js'),
+            import('./territorios/ui-helpers.js')
+        ]);
+
+        terrModulos = {
+            terrState: stateMod.state,
+            isTerrAdmin: stateMod.isAdmin,
+            canTerrAnnual: stateMod.canManageAnnualReviews,
+            loadBuildings: edifMod.loadBuildings,
+            renderEdificiosView: edifMod.renderEdificiosView,
+            loadBlocksAndFaces: manzMod.loadBlocksAndFaces,
+            renderManzanasView: manzMod.renderManzanasView,
+            checkDnvProximityAlert: manzMod.checkDnvProximityAlert,
+            loadTelephonesBatch: telMod.loadTelephonesBatch,
+            renderTelefonosView: telMod.renderTelefonosView,
+            loadSchedulesAndPoints: salMod.loadSchedulesAndPoints,
+            renderSalidasView: salMod.renderSalidasView,
+            loadTerrStatistics: estMod.loadStatistics,
+            renderTerrEstadisticasView: estMod.renderEstadisticasView,
+            loadTerrAdminData: admMod.loadAdminData,
+            renderTerrAdminView: admMod.renderAdminView,
+            loadAnnualReviewData: revMod.loadAnnualReviewData,
+            terrToast: uiMod.showToast,
+            terrEscapeHtml: uiMod.escapeHtml
+        };
+        return terrModulos;
+    } catch (err) {
+        console.warn('Módulos de Territorios aún no disponibles en ./territorios/:', err?.message || err);
+        return null;
+    }
+}
+
+function esc(str) {
+    if (terrModulos?.terrEscapeHtml) return terrModulos.terrEscapeHtml(str);
+    return escapeHtmlFallback(str);
+}
+
+function mostrarAviso(msg, tipo = 'info') {
+    if (terrModulos?.terrToast) {
+        terrModulos.terrToast(msg, tipo);
+    } else if (typeof window.mostrarToast === 'function') {
+        window.mostrarToast(msg, tipo);
+    } else {
+        console.log(`[${tipo}] ${msg}`);
+    }
+}
 
 function obtenerRol() {
     return (
         window.rolUsuarioActual ||
         window.perfilUsuarioActual?.role ||
         window.perfilUsuarioActual?.rol ||
-        terrState.profile?.role ||
+        terrModulos?.terrState?.profile?.role ||
         'publicador'
     );
 }
@@ -68,7 +136,7 @@ function obtenerCongregacionId() {
     return (
         window.congregacionIdActual ||
         window.congregacionActual?.id ||
-        terrState.congregation?.id ||
+        terrModulos?.terrState?.congregation?.id ||
         null
     );
 }
@@ -76,21 +144,13 @@ function obtenerCongregacionId() {
 function obtenerNombreCongregacion() {
     return (
         window.congregacionActual?.nombre ||
-        terrState.congregation?.nombre ||
+        terrModulos?.terrState?.congregation?.nombre ||
         'Congregación'
     );
 }
 
 function getSupabaseClient() {
     return window.supabaseClient || window.supabase || null;
-}
-
-function mostrarAviso(msg, tipo = 'info') {
-    if (typeof terrToast === 'function') {
-        terrToast(msg, tipo);
-    } else {
-        console.log(`[${tipo}] ${msg}`);
-    }
 }
 
 export function puedeVerModulo(modulo) {
@@ -109,21 +169,22 @@ export function puedeGestionarAnuncios() {
 }
 
 function sincronizarEstadoTerritorios() {
+    if (!terrModulos?.terrState) return;
     const congId = obtenerCongregacionId();
     const congNombre = obtenerNombreCongregacion();
     const rol = obtenerRol();
 
     if (congId) {
-        terrState.congregation = {
-            ...(terrState.congregation || {}),
+        terrModulos.terrState.congregation = {
+            ...(terrModulos.terrState.congregation || {}),
             id: congId,
             nombre: congNombre
         };
     }
 
     if (window.perfilUsuarioActual || rol) {
-        terrState.profile = {
-            ...(terrState.profile || {}),
+        terrModulos.terrState.profile = {
+            ...(terrModulos.terrState.profile || {}),
             ...(window.perfilUsuarioActual || {}),
             role: rol,
             status: window.perfilUsuarioActual?.status || 'approved',
@@ -134,63 +195,70 @@ function sincronizarEstadoTerritorios() {
 }
 
 async function asegurarDatosTerritorios(force = false) {
+    const mods = await cargarModulosTerritorios();
+    if (!mods) return null;
+
     sincronizarEstadoTerritorios();
-    const congId = terrState.congregation?.id;
+    const congId = mods.terrState.congregation?.id;
     const sb = getSupabaseClient();
-    if (!congId || !sb) return;
+    if (!congId || !sb) return mods;
 
-    if (!force && terrDataLoadedForCong === congId) return;
+    if (!force && terrDataLoadedForCong === congId) return mods;
 
-    if (!terrState.settings && typeof sb.from === 'function') {
+    if (!mods.terrState.settings && typeof sb.from === 'function') {
         const { data: settings } = await sb
             .from('terr_congregation_settings')
             .select('*')
             .eq('congregation_id', congId)
             .maybeSingle();
-        terrState.settings = settings || null;
+        mods.terrState.settings = settings || null;
     }
 
     const tasks = [
-        loadBuildings(),
-        loadBlocksAndFaces(),
-        loadTelephonesBatch(),
-        loadSchedulesAndPoints()
+        mods.loadBuildings(),
+        mods.loadBlocksAndFaces(),
+        mods.loadTelephonesBatch(),
+        mods.loadSchedulesAndPoints()
     ];
 
-    if (isTerrAdmin()) {
-        tasks.push(loadTerrAdminData(), loadTerrStatistics());
-    } else if (canTerrAnnual()) {
-        tasks.push(loadAnnualReviewData());
+    if (mods.isTerrAdmin()) {
+        tasks.push(mods.loadTerrAdminData(), mods.loadTerrStatistics());
+    } else if (mods.canTerrAnnual()) {
+        tasks.push(mods.loadAnnualReviewData());
     }
 
     await Promise.all(tasks);
     terrDataLoadedForCong = congId;
-    iniciarGpsTerritorios();
+    iniciarGpsTerritorios(mods);
+    return mods;
 }
 
-function iniciarGpsTerritorios() {
+function iniciarGpsTerritorios(mods) {
     if (!navigator.geolocation || gpsWatchId !== null) return;
     gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
-            terrState.userLocation = {
+            mods.terrState.userLocation = {
                 lat: pos.coords.latitude,
                 lng: pos.coords.longitude
             };
             window.dispatchEvent(
-                new CustomEvent('user-location-updated', { detail: terrState.userLocation })
+                new CustomEvent('user-location-updated', { detail: mods.terrState.userLocation })
             );
-            checkDnvProximityAlert(pos.coords.latitude, pos.coords.longitude);
+            if (typeof mods.checkDnvProximityAlert === 'function') {
+                mods.checkDnvProximityAlert(pos.coords.latitude, pos.coords.longitude);
+            }
         },
         () => {},
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
 }
 
-window.goToSalidasWithTerritories = (territories = []) => {
-    if (Array.isArray(territories) && territories.length > 0) {
-        terrState.proposedTerritories = territories.map(String);
+window.goToSalidasWithTerritories = async (territories = []) => {
+    const mods = await cargarModulosTerritorios();
+    if (mods && Array.isArray(territories) && territories.length > 0) {
+        mods.terrState.proposedTerritories = territories.map(String);
         try {
-            localStorage.setItem('terr_proposed_territories', JSON.stringify(terrState.proposedTerritories));
+            localStorage.setItem('terr_proposed_territories', JSON.stringify(mods.terrState.proposedTerritories));
         } catch {}
     }
     window.abrirModulo('territorios', 'terr_salidas');
@@ -223,7 +291,7 @@ function renderizarTarjetasHub() {
         tituloEl.textContent = `Bienvenido a la web de ${nombreCongre}`;
     }
     if (subtituloEl) {
-        subtituloEl.innerHTML = `Rol actual: <span class="font-bold text-amber-300">${terrEscapeHtml(rol)}</span> • Seleccioná un área para comenzar.`;
+        subtituloEl.innerHTML = `Rol actual: <span class="font-bold text-amber-300">${esc(rol)}</span> • Seleccioná un área para comenzar.`;
     }
     if (headerSub) {
         headerSub.textContent = `${nombreCongre} • Rol: ${rol}`;
@@ -270,9 +338,9 @@ function actualizarSubnavegacion() {
         tituloHeader.textContent = titulos[moduloActivo] || 'Portal Congregacional';
     }
 
-    if (moduloActivo === 'territorios') {
+    if (moduloActivo === 'territorios' && terrModulos?.isTerrAdmin) {
         sincronizarEstadoTerritorios();
-        const adminTerr = isTerrAdmin();
+        const adminTerr = terrModulos.isTerrAdmin();
         const tabEst = document.getElementById('tab-terr_estadisticas');
         const tabAdm = document.getElementById('tab-terr_admin');
         if (tabEst) tabEst.classList.toggle('hidden', !adminTerr);
@@ -319,11 +387,16 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
     let destino = pestañaInicial && listaTabs.includes(pestañaInicial) ? pestañaInicial : listaTabs[0];
 
     if (modulo === 'territorios') {
-        await asegurarDatosTerritorios();
-        if (!isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
+        const mods = await asegurarDatosTerritorios();
+        if (!mods) {
+            mostrarAviso('El módulo de Territorios aún no está cargado en js/territorios/.', 'warning');
+            window.irAlHub();
+            return;
+        }
+        if (!mods.isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
             destino = 'terr_edificios';
         }
-        terrState.currentTab = destino.replace('terr_', '');
+        mods.terrState.currentTab = destino.replace('terr_', '');
     }
 
     window.cambiarPestaña(destino);
@@ -332,7 +405,6 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
 window.cambiarPestaña = async function (pestaña) {
     sincronizarEstadoTerritorios();
 
-    // Determinar a qué módulo pertenece la pestaña
     let moduloDestino = moduloActivo;
     for (const [mod, tabs] of Object.entries(PESTANAS_POR_MODULO)) {
         if (tabs.includes(pestaña)) {
@@ -352,7 +424,6 @@ window.cambiarPestaña = async function (pestaña) {
 
     document.querySelectorAll('.tab-content').forEach((sec) => sec.classList.add('hidden'));
 
-    // Resetear estilos de pestañas de subnav
     document.querySelectorAll('header nav button').forEach((btn) => {
         btn.classList.remove('bg-amber-600', 'text-white', 'font-bold');
         btn.classList.add('text-slate-300');
@@ -369,7 +440,6 @@ window.cambiarPestaña = async function (pestaña) {
 
     actualizarSubnavegacion();
 
-    // Vista: Tablero de Anuncios
     if (pestaña === 'anuncios') {
         const subEl = document.getElementById('anunciosSubtituloCongre');
         if (subEl) {
@@ -383,7 +453,6 @@ window.cambiarPestaña = async function (pestaña) {
         return;
     }
 
-    // Vistas de VyMC
     if (pestaña === 'planilla') {
         if (typeof window.renderizarSelectorSemanas === 'function') {
             window.renderizarSelectorSemanas();
@@ -398,7 +467,6 @@ window.cambiarPestaña = async function (pestaña) {
         window.renderizarMatrizHermanos();
     }
 
-    // Vistas de AV
     if (pestaña === 'av_matriz') {
         if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') {
             window.cargarElegiblesAVDesdeSupabase();
@@ -416,44 +484,40 @@ window.cambiarPestaña = async function (pestaña) {
         }
     }
 
-    // Vistas de Territorios
     if (pestaña.startsWith('terr_')) {
-        await asegurarDatosTerritorios();
-        const subTab = pestaña.replace('terr_', '');
-        terrState.currentTab = subTab;
+        const mods = await asegurarDatosTerritorios();
         const container = document.getElementById(`sec-${pestaña}`);
-        if (!container) return;
+        if (!mods || !container) return;
+
+        const subTab = pestaña.replace('terr_', '');
+        mods.terrState.currentTab = subTab;
 
         if (subTab === 'edificios') {
-            renderEdificiosView(container);
+            mods.renderEdificiosView(container);
         } else if (subTab === 'manzanas') {
-            renderManzanasView(container);
+            mods.renderManzanasView(container);
         } else if (subTab === 'telefonos') {
-            await loadTelephonesBatch();
-            renderTelefonosView(container);
+            await mods.loadTelephonesBatch();
+            mods.renderTelefonosView(container);
         } else if (subTab === 'salidas') {
-            renderSalidasView(container);
-        } else if (subTab === 'estadisticas' && isTerrAdmin()) {
-            await loadTerrStatistics();
-            renderTerrEstadisticasView(container);
-        } else if (subTab === 'admin' && isTerrAdmin()) {
-            await loadTerrAdminData();
-            renderTerrAdminView(container, async () => {
+            mods.renderSalidasView(container);
+        } else if (subTab === 'estadisticas' && mods.isTerrAdmin()) {
+            await mods.loadTerrStatistics();
+            mods.renderTerrEstadisticasView(container);
+        } else if (subTab === 'admin' && mods.isTerrAdmin()) {
+            await mods.loadTerrAdminData();
+            mods.renderTerrAdminView(container, async () => {
                 await asegurarDatosTerritorios(true);
-                window.cambiarPestaña(`terr_${terrState.currentTab || 'edificios'}`);
+                window.cambiarPestaña(`terr_${mods.terrState.currentTab || 'edificios'}`);
             });
         }
     }
 
-    // Vista de Usuarios
     if (pestaña === 'usuarios' && typeof window.cargarGestionUsuarios === 'function') {
         window.cargarGestionUsuarios();
     }
 };
 
-// =====================================================================
-// TABLERO DE ANUNCIOS (SUPABASE DB + STORAGE PDF)
-// =====================================================================
 function etiquetaCategoria(cat) {
     const mapa = {
         vymc: { texto: 'VyMC', clase: 'bg-amber-100 text-amber-900' },
@@ -475,7 +539,7 @@ window.cargarAnunciosCongregacion = async function () {
         return;
     }
 
-    contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Cargando anuncios de ${terrEscapeHtml(obtenerNombreCongregacion())}...</div>`;
+    contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Cargando anuncios de ${esc(obtenerNombreCongregacion())}...</div>`;
 
     const { data, error } = await sb
         .from('anuncios_congregacion')
@@ -484,7 +548,7 @@ window.cargarAnunciosCongregacion = async function () {
         .order('creado_en', { ascending: false });
 
     if (error) {
-        contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${terrEscapeHtml(error.message)}</div>`;
+        contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${esc(error.message)}</div>`;
         return;
     }
 
@@ -503,23 +567,23 @@ window.cargarAnunciosCongregacion = async function () {
             : '';
 
         const enlaceHtml = item.enlace_url
-            ? `<a href="${terrEscapeHtml(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
+            ? `<a href="${esc(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
                   class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-xs">
                   <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                  <span>${terrEscapeHtml(item.enlace_texto || 'Abrir enlace')}</span>
+                  <span>${esc(item.enlace_texto || 'Abrir enlace')}</span>
                </a>`
             : '';
 
         const pdfHtml = item.pdf_url
-            ? `<a href="${terrEscapeHtml(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
+            ? `<a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
                   class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
                   <i class="fa-solid fa-file-pdf text-rose-600"></i>
-                  <span class="truncate max-w-[180px]">${terrEscapeHtml(item.pdf_nombre || 'Ver PDF')}</span>
+                  <span class="truncate max-w-[180px]">${esc(item.pdf_nombre || 'Ver PDF')}</span>
                </a>`
             : '';
 
         const borrarHtml = puedeBorrar
-            ? `<button type="button" onclick="window.eliminarAnuncio('${item.id}', '${terrEscapeHtml(item.pdf_path || '')}')"
+            ? `<button type="button" onclick="window.eliminarAnuncio('${item.id}', '${esc(item.pdf_path || '')}')"
                   class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg transition cursor-pointer" title="Eliminar anuncio">
                   <i class="fa-solid fa-trash-can"></i>
                </button>`
@@ -530,19 +594,19 @@ window.cargarAnunciosCongregacion = async function () {
                 <div class="space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
                         <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${cat.clase}">
-                            ${terrEscapeHtml(cat.texto)}
+                            ${esc(cat.texto)}
                         </span>
                         <div class="flex items-center gap-2">
-                            <span class="text-[11px] text-slate-400 font-medium">${terrEscapeHtml(fechaStr)}</span>
+                            <span class="text-[11px] text-slate-400 font-medium">${esc(fechaStr)}</span>
                             ${borrarHtml}
                         </div>
                     </div>
                     <h4 class="text-base font-black text-slate-900 leading-snug">
-                        ${terrEscapeHtml(item.titulo)}
+                        ${esc(item.titulo)}
                     </h4>
                     ${
                         item.descripcion
-                            ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${terrEscapeHtml(item.descripcion)}</p>`
+                            ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${esc(item.descripcion)}</p>`
                             : ''
                     }
                 </div>
@@ -681,7 +745,7 @@ function configurarDropPdf() {
                 }
 
                 const { data: authData } = await sb.auth.getUser();
-                const userId = authData?.user?.id || terrState.authUser?.id || null;
+                const userId = authData?.user?.id || terrModulos?.terrState?.authUser?.id || null;
 
                 const { error: insertError } = await sb
                     .from('anuncios_congregacion')
@@ -716,7 +780,6 @@ function configurarDropPdf() {
     }
 }
 
-// Hook para cuando la sesión / congregación queda lista en la app principal
 window.onSesionListaParaHub = function () {
     terrDataLoadedForCong = null;
     sincronizarEstadoTerritorios();
@@ -729,4 +792,7 @@ window.onSesionListaParaHub = function () {
 document.addEventListener('DOMContentLoaded', () => {
     configurarDropPdf();
     renderizarTarjetasHub();
+    cargarModulosTerritorios().then((mods) => {
+        if (mods) sincronizarEstadoTerritorios();
+    });
 });
