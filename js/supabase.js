@@ -12,10 +12,13 @@ window.db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         detectSessionInUrl: true
     }
 });
+window.supabaseClient = window.db;
 
 window.usuarioActual = null;
 window.perfilActual = null;
+window.perfilUsuarioActual = null;
 window.congregacionIdActual = null;
+window.congregacionActual = null;
 window.slugCongregacionActual = "";
 window.rolUsuarioActual = null;
 let canalRealtimePublico = null;
@@ -144,6 +147,7 @@ async function cargarPlanillaVistaPublica(slug, mes) {
     }
 
     window.congregacionIdActual = congreEncontrada.id;
+    window.congregacionActual = congreEncontrada;
 
     // 1. Carga inicial de la foto HTML
     await renderizarSnapshotPublicoDesdeBD(congreEncontrada.id, mesBuscado);
@@ -288,6 +292,7 @@ async function cargarPlanillaAVVistaPublica(slug, mes) {
     if (!congreEncontrada) return;
 
     window.congregacionIdActual = congreEncontrada.id;
+    window.congregacionActual = congreEncontrada;
 
     // 1. Carga inicial
     await renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
@@ -437,6 +442,7 @@ async function cargarPerfilUsuario(user) {
     }
 
     window.perfilActual = data;
+    window.perfilUsuarioActual = data;
     const rolEfectivo = data.role || data.rol || 'publicador';
     const estadoEfectivo = data.status || 'approved';
 
@@ -446,13 +452,7 @@ async function cargarPerfilUsuario(user) {
         return;
     }
 
-    if (!ROLES_PERMITIDOS_GESTOR_VYMC_AV.includes(rolEfectivo)) {
-        mostrarPantallaLogin(true);
-        await mostrarVistaSolicitudPendiente(data, true);
-        return;
-    }
-
-    window.congregacionIdActual = data.congregacion_id;
+    window.congregacionIdActual = data.congregacion_id || null;
     window.rolUsuarioActual = rolEfectivo;
 
     const subtituloHeader = document.getElementById('subtituloUsuarioHeader');
@@ -469,6 +469,12 @@ async function cargarPerfilUsuario(user) {
     }
 
     aplicarRestriccionesPorRol(window.rolUsuarioActual);
+
+    if (typeof window.onSesionListaParaHub === 'function') {
+        await window.onSesionListaParaHub();
+    } else if (typeof window.irAlHub === 'function') {
+        window.irAlHub();
+    }
 
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
     if (typeof cargarPlanillaDesdeSupabase === 'function') await cargarPlanillaDesdeSupabase();
@@ -587,19 +593,21 @@ function aplicarRestriccionesPorRol(rol) {
 }
 
 /**
- * Obtiene el slug de la congregación
+ * Obtiene el slug y nombre de la congregación
  */
 async function obtenerSlugCongregacion(id) {
     if (!id) return;
     const { data } = await db
         .from('congregaciones')
-        .select('nombre')
+        .select('id, nombre')
         .eq('id', id)
         .single();
 
     if (data && data.nombre) {
+        window.congregacionActual = data;
         window.slugCongregacionActual = data.nombre.toLowerCase().replace(/\s+/g, '');
     } else {
+        window.congregacionActual = { id, nombre: id };
         window.slugCongregacionActual = id;
     }
 }
@@ -625,6 +633,11 @@ async function renderizarSelectorSuperAdmin() {
         window.congregacionIdActual = congregaciones[0].id;
     }
 
+    const congreActualObj = congregaciones.find(c => String(c.id) === String(window.congregacionIdActual)) || congregaciones[0];
+    window.congregacionIdActual = congreActualObj.id;
+    window.congregacionActual = congreActualObj;
+    window.slugCongregacionActual = (congreActualObj.nombre || '').toLowerCase().replace(/\s+/g, '');
+
     let opciones = congregaciones.map(c =>
         `<option value="${c.id}" data-nombre="${c.nombre}" ${c.id === window.congregacionIdActual ? 'selected' : ''}>${c.nombre}</option>`
     ).join('');
@@ -639,11 +652,6 @@ async function renderizarSelectorSuperAdmin() {
             </select>
         </div>
     `;
-
-    const select = document.getElementById('selectCongreSuperAdmin');
-    if (select && select.selectedOptions[0]) {
-        window.slugCongregacionActual = select.selectedOptions[0].getAttribute('data-nombre').toLowerCase().replace(/\s+/g, '');
-    }
 }
 
 window.cambiarCongregacionSuperAdmin = async function(nuevaCongreId) {
@@ -651,7 +659,13 @@ window.cambiarCongregacionSuperAdmin = async function(nuevaCongreId) {
 
     const select = document.getElementById('selectCongreSuperAdmin');
     if (select && select.selectedOptions[0]) {
-        window.slugCongregacionActual = select.selectedOptions[0].getAttribute('data-nombre').toLowerCase().replace(/\s+/g, '');
+        const nombreOpt = select.selectedOptions[0].getAttribute('data-nombre') || nuevaCongreId;
+        window.congregacionActual = { id: nuevaCongreId, nombre: nombreOpt };
+        window.slugCongregacionActual = nombreOpt.toLowerCase().replace(/\s+/g, '');
+    }
+
+    if (typeof window.onSesionListaParaHub === 'function') {
+        await window.onSesionListaParaHub();
     }
 
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
@@ -684,7 +698,9 @@ window.cerrarSesion = async function() {
     await db.auth.signOut();
     window.usuarioActual = null;
     window.perfilActual = null;
+    window.perfilUsuarioActual = null;
     window.congregacionIdActual = null;
+    window.congregacionActual = null;
     window.slugCongregacionActual = "";
     window.rolUsuarioActual = null;
     window.listaHermanos = [];
@@ -741,6 +757,7 @@ window.crearCongregacionSuperAdmin = async function() {
 
     if (inputNombre) inputNombre.value = '';
     window.congregacionIdActual = data.id;
+    window.congregacionActual = data;
     await renderizarSelectorSuperAdmin();
     await window.cargarGestionUsuarios();
 };
