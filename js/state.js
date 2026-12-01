@@ -80,3 +80,7 @@ window.inicializarMesDefault = function(cantSemanas = 4) {
         window.programaMes.push(window.crearEstructuraSemanaEjemplo());
     }
 };
+export function isPublicadorTerritorios() {
+  const r = state.profile?.role;
+  return r === 'publicador' && state.profile?.status === 'approved';
+}
