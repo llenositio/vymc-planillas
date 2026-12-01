@@ -19,6 +19,7 @@ window.congregacionIdActual = null;
 window.slugCongregacionActual = "";
 window.rolUsuarioActual = null;
 let canalRealtimePublico = null;
+let listenerVisibilidadAVRegistrado = false;
 
 // Roles habilitados para ingresar al Gestor VyMC y AV
 const ROLES_PERMITIDOS_GESTOR_VYMC_AV = [
@@ -29,6 +30,36 @@ const ROLES_PERMITIDOS_GESTOR_VYMC_AV = [
     'editor_av',
     'mensajero_acomodador'
 ];
+
+function normalizarMesParametro(mes) {
+    if (!mes) return 'ACTUAL';
+    try {
+        return decodeURIComponent(mes).replace(/-/g, ' ').toUpperCase();
+    } catch (_) {
+        return String(mes).replace(/-/g, ' ').toUpperCase();
+    }
+}
+
+function buscarCongregacionPorSlugOId(congregaciones, slug) {
+    if (!Array.isArray(congregaciones) || !slug) return null;
+    const slugLimpio = String(slug).toLowerCase().replace(/\s+/g, '');
+    return congregaciones.find(c =>
+        (c.nombre && c.nombre.toLowerCase().replace(/\s+/g, '') === slugLimpio) ||
+        String(c.id) === String(slug)
+    ) || null;
+}
+
+function reemplazarCanalRealtimePublico(nombreCanal, configSuscripcion, onCambio) {
+    if (canalRealtimePublico) {
+        db.removeChannel(canalRealtimePublico);
+        canalRealtimePublico = null;
+    }
+
+    canalRealtimePublico = db
+        .channel(nombreCanal)
+        .on('postgres_changes', configSuscripcion, onCambio)
+        .subscribe();
+}
 
 // Verificar sesión o activar Vista Pública al cargar la página
 window.addEventListener('DOMContentLoaded', async () => {
@@ -95,7 +126,7 @@ async function renderizarSnapshotPublicoDesdeBD(congreId, mesBuscado) {
 }
 
 async function cargarPlanillaVistaPublica(slug, mes) {
-    const mesBuscado = mes ? decodeURIComponent(mes).replace(/-/g, ' ').toUpperCase() : 'ACTUAL';
+    const mesBuscado = normalizarMesParametro(mes);
 
     const { data: congregaciones, error: congreError } = await db
         .from('congregaciones')
@@ -106,11 +137,7 @@ async function cargarPlanillaVistaPublica(slug, mes) {
         return;
     }
 
-    const slugLimpio = slug.toLowerCase().replace(/\s+/g, '');
-    let congreEncontrada = congregaciones.find(c =>
-        c.nombre.toLowerCase().replace(/\s+/g, '') === slugLimpio || c.id === slug
-    );
-
+    const congreEncontrada = buscarCongregacionPorSlugOId(congregaciones, slug);
     if (!congreEncontrada) {
         console.error("Congregación no encontrada para la vista pública:", slug);
         return;
@@ -122,28 +149,21 @@ async function cargarPlanillaVistaPublica(slug, mes) {
     await renderizarSnapshotPublicoDesdeBD(congreEncontrada.id, mesBuscado);
 
     // 2. Suscripción en tiempo real para actualizar la foto si cambia la planilla
-    if (canalRealtimePublico) {
-        db.removeChannel(canalRealtimePublico);
-    }
-
-    canalRealtimePublico = db
-        .channel(`publico-${congreEncontrada.id}-${mesBuscado}`)
-        .on(
-            'postgres_changes',
-            {
-                event: '*',
-                schema: 'public',
-                table: 'planillas',
-                filter: `congregacion_id=eq.${congreEncontrada.id}`
-            },
-            (payload) => {
-                const registro = payload.new || payload.old;
-                if (registro && registro.mes_ano === mesBuscado) {
-                    renderizarSnapshotPublicoDesdeBD(congreEncontrada.id, mesBuscado);
-                }
+    reemplazarCanalRealtimePublico(
+        `publico-${congreEncontrada.id}-${mesBuscado}`,
+        {
+            event: '*',
+            schema: 'public',
+            table: 'planillas',
+            filter: `congregacion_id=eq.${congreEncontrada.id}`
+        },
+        (payload) => {
+            const registro = payload.new || payload.old;
+            if (registro && registro.mes_ano === mesBuscado) {
+                renderizarSnapshotPublicoDesdeBD(congreEncontrada.id, mesBuscado);
             }
-        )
-        .subscribe();
+        }
+    );
 }
 
 /**
@@ -256,7 +276,7 @@ async function renderizarSnapshotPublicoAVDesdeBD(congreId, nombreCongre, mesBus
 }
 
 async function cargarPlanillaAVVistaPublica(slug, mes) {
-    const mesBuscado = mes ? decodeURIComponent(mes).replace(/-/g, ' ').toUpperCase() : 'ACTUAL';
+    const mesBuscado = normalizarMesParametro(mes);
 
     const { data: congregaciones, error: congreError } = await db
         .from('congregaciones')
@@ -264,11 +284,7 @@ async function cargarPlanillaAVVistaPublica(slug, mes) {
 
     if (congreError || !congregaciones || congregaciones.length === 0) return;
 
-    const slugLimpio = slug.toLowerCase().replace(/\s+/g, '');
-    const congreEncontrada = congregaciones.find(c =>
-        c.nombre.toLowerCase().replace(/\s+/g, '') === slugLimpio || c.id === slug
-    );
-
+    const congreEncontrada = buscarCongregacionPorSlugOId(congregaciones, slug);
     if (!congreEncontrada) return;
 
     window.congregacionIdActual = congreEncontrada.id;
@@ -277,35 +293,31 @@ async function cargarPlanillaAVVistaPublica(slug, mes) {
     await renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
 
     // 2. Suscripción Realtime en Supabase
-    if (canalRealtimePublico) {
-        db.removeChannel(canalRealtimePublico);
-    }
-
-    canalRealtimePublico = db
-        .channel(`publico-av-${congreEncontrada.id}-${mesBuscado}`)
-        .on(
-            'postgres_changes',
-            {
-                event: '*',
-                schema: 'public',
-                table: 'planillas_av',
-                filter: `congregacion_id=eq.${congreEncontrada.id}`
-            },
-            (payload) => {
-                const registro = payload.new || payload.old;
-                if (registro && registro.mes_ano === mesBuscado) {
-                    renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
-                }
+    reemplazarCanalRealtimePublico(
+        `publico-av-${congreEncontrada.id}-${mesBuscado}`,
+        {
+            event: '*',
+            schema: 'public',
+            table: 'planillas_av',
+            filter: `congregacion_id=eq.${congreEncontrada.id}`
+        },
+        (payload) => {
+            const registro = payload.new || payload.old;
+            if (registro && registro.mes_ano === mesBuscado) {
+                renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
             }
-        )
-        .subscribe();
+        }
+    );
 
     // 3. Refresco automático al volver a abrir la pestaña en el celular
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-            renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
-        }
-    });
+    if (!listenerVisibilidadAVRegistrado) {
+        listenerVisibilidadAVRegistrado = true;
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && window.congregacionIdActual) {
+                renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
+            }
+        });
+    }
 }
 
 function mostrarVistaLoginGoogle() {
@@ -1230,4 +1242,3 @@ window.guardarPlanillaEnSupabase = async function() {
         }
     }
 };
-
