@@ -1,7 +1,9 @@
 window.abrirModalImportador = function() {
     const m = document.getElementById('modalImportador');
     if (m) m.classList.remove('hidden');
-    window.volverAPasoTextoCrudo();
+    if (typeof window.volverAPasoTextoCrudo === 'function') {
+        window.volverAPasoTextoCrudo();
+    }
 };
 
 window.cerrarModalImportador = function() {
@@ -30,17 +32,17 @@ window.convertirTextoCrudoADelimitado = function() {
 
     const raw = rawEl.value;
     const lineas = raw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    let resultadoLineas = [];
+    const resultadoLineas = [];
 
     let semanaTexto = "";
     let lecturaTexto = "";
 
     for (let i = 0; i < lineas.length; i++) {
-        let l = lineas[i];
-        if (l.match(/\d+-\d+\s+DE\s+[A-Z]+/i)) {
+        const l = lineas[i];
+        if (l.match(/\d+-\d+\s+DE\s+[A-ZÁÉÍÓÚÑ]+/i)) {
             semanaTexto = l;
-            if (lineas[i+1] && !lineas[i+1].includes('Canción')) {
-                lecturaTexto = lineas[i+1];
+            if (lineas[i + 1] && !lineas[i + 1].includes('Canción') && !lineas[i + 1].includes('Cancion')) {
+                lecturaTexto = lineas[i + 1];
             }
             break;
         }
@@ -51,7 +53,7 @@ window.convertirTextoCrudoADelimitado = function() {
     }
 
     for (let i = 0; i < lineas.length; i++) {
-        let l = lineas[i];
+        const l = lineas[i];
 
         if (l.includes("TESOROS DE LA BIBLIA")) {
             resultadoLineas.push("TESOROS DE LA BIBLIA");
@@ -66,33 +68,33 @@ window.convertirTextoCrudoADelimitado = function() {
             continue;
         }
 
-        if (l.startsWith("Canción") && l.includes("introducción")) {
-            let partesIntro = l.split('|');
+        if ((l.startsWith("Canción") || l.startsWith("Cancion")) && l.includes("introducción")) {
+            const partesIntro = l.split('|');
             resultadoLineas.push(`${partesIntro[0].trim()} // ${partesIntro[1] ? partesIntro[1].trim() : ''}`);
             resultadoLineas.push("Oracion");
             continue;
         }
 
-        if (l.startsWith("Canción") && !l.includes("oración") && !l.includes("introducción")) {
+        if ((l.startsWith("Canción") || l.startsWith("Cancion")) && !l.includes("oración") && !l.includes("oracion") && !l.includes("introducción") && !l.includes("introduccion")) {
             resultadoLineas.push(l);
             continue;
         }
 
-        if (l.includes("Palabras de conclusión")) {
-            let partesFin = l.split('|');
+        if (l.includes("Palabras de conclusión") || l.includes("Palabras de conclusion")) {
+            const partesFin = l.split('|');
             resultadoLineas.push(`${partesFin[0].trim()} |`);
             if (partesFin[1]) resultadoLineas.push(partesFin[1].trim());
             continue;
         }
 
-        let matchNum = l.match(/^(\d+)\.\s*(.+)/);
+        const matchNum = l.match(/^(\d+)\.\s*(.+)/);
         if (matchNum) {
-            let numParte = matchNum[1];
-            let restTexto = matchNum[2];
+            const numParte = matchNum[1];
+            const restTexto = matchNum[2];
             let tiempo = "5 min";
 
             for (let j = i; j <= Math.min(i + 4, lineas.length - 1); j++) {
-                let matchTiempo = lineas[j].match(/\((\d+\s*min[s]?\.)\)/i);
+                const matchTiempo = lineas[j].match(/\((\d+\s*min[s]?\.)\)/i);
                 if (matchTiempo) {
                     tiempo = matchTiempo[1];
                     break;
@@ -101,18 +103,15 @@ window.convertirTextoCrudoADelimitado = function() {
 
             if (numParte === "1") {
                 resultadoLineas.push(`${tiempo} // ${l} // Discurso`);
-            } 
-            else if (numParte === "2") {
+            } else if (numParte === "2") {
                 resultadoLineas.push(`${tiempo} // ${l} // Preguntas y respuestas, ${lecturaTexto}`);
-            } 
-            else if (numParte === "3") {
-                let detLectura = restTexto.replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
+            } else if (numParte === "3") {
+                const detLectura = restTexto.replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
                 resultadoLineas.push(`${tiempo} // 3. Lectura de la Biblia // ${detLectura}`);
-            } 
-            else {
-                let partesLinea = restTexto.split('.');
-                let titulo = `${numParte}. ${partesLinea[0].trim()}`;
-                let descripcion = partesLinea.slice(1).join('.').replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
+            } else {
+                const partesLinea = restTexto.split('.');
+                const titulo = `${numParte}. ${partesLinea[0].trim()}`;
+                const descripcion = partesLinea.slice(1).join('.').replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
 
                 if (descripcion) {
                     resultadoLineas.push(`${tiempo} // ${titulo} // ${descripcion}`);
@@ -126,25 +125,40 @@ window.convertirTextoCrudoADelimitado = function() {
     const outEl = document.getElementById('outputTextoDelimitado');
     if (outEl) outEl.value = resultadoLineas.join('\n');
 
-    document.getElementById('pasoModalTextoCrudo').classList.add('hidden');
-    document.getElementById('pasoModalFormateado').classList.remove('hidden');
-    document.getElementById('btnConvertirCrudo').classList.add('hidden');
-    document.getElementById('btnCargarAPlanilla').classList.remove('hidden');
+    const paso1 = document.getElementById('pasoModalTextoCrudo');
+    const paso2 = document.getElementById('pasoModalFormateado');
+    const btn1 = document.getElementById('btnConvertirCrudo');
+    const btn2 = document.getElementById('btnCargarAPlanilla');
+
+    if (paso1) paso1.classList.add('hidden');
+    if (paso2) paso2.classList.remove('hidden');
+    if (btn1) btn1.classList.add('hidden');
+    if (btn2) btn2.classList.remove('hidden');
 };
 
 window.cargarDelimitadoAPlanilla = async function() {
+    if (typeof window.rolUsuarioActual === 'string' && !['super_admin', 'admin_congregacion', 'editor_vymc'].includes(window.rolUsuarioActual)) {
+        alert("Tu usuario no tiene permisos para modificar la planilla VyMC.");
+        return;
+    }
+
     const outEl = document.getElementById('outputTextoDelimitado');
     if (!outEl || !outEl.value.trim()) return;
 
+    const idx = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
+    const semanaPrevia = (Array.isArray(window.programaMes) && window.programaMes[idx]) ? window.programaMes[idx] : {};
+    const cancionesPrevias = Array.isArray(semanaPrevia.canciones) ? [...semanaPrevia.canciones] : ["", "", ""];
+
     const textoDelimitado = outEl.value;
     const lineas = textoDelimitado.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    
-    let nuevaSemana = {
-        semana: "",
-        lectura: "",
-        canciones: ["", "", ""],
-        tipoSemana: "normal",
-        numSalas: 1,
+
+    const nuevaSemana = {
+        ...semanaPrevia,
+        semana: semanaPrevia.semana || "",
+        lectura: semanaPrevia.lectura || "",
+        canciones: cancionesPrevias,
+        tipoSemana: semanaPrevia.tipoSemana || "normal",
+        numSalas: semanaPrevia.numSalas || 1,
         partes: []
     };
 
@@ -156,8 +170,8 @@ window.cargarDelimitadoAPlanilla = async function() {
         if (linea.startsWith("NUESTRA VIDA CRISTIANA")) { seccionActual = "vida"; return; }
 
         if (linea.startsWith("Cancion") || linea.startsWith("Canción")) {
-            let num = linea.replace(/\D/g, '');
-            if (num && !linea.includes("introducción") && !linea.includes("oración")) {
+            const num = linea.replace(/\D/g, '');
+            if (num && !linea.includes("introducción") && !linea.includes("introduccion") && !linea.includes("oración") && !linea.includes("oracion")) {
                 nuevaSemana.canciones[1] = num;
             }
             return;
@@ -171,8 +185,17 @@ window.cargarDelimitadoAPlanilla = async function() {
         }
 
         const segmentos = linea.split('//').map(s => s.trim());
-        if (segmentos.length >= 1 && !linea.startsWith("Canción") && !linea.startsWith("Palabras") && !linea.startsWith("Oracion")) {
-            let t = "", tit = "", desc = "";
+        if (
+            segmentos.length >= 1 &&
+            !linea.startsWith("Canción") &&
+            !linea.startsWith("Cancion") &&
+            !linea.startsWith("Palabras") &&
+            !linea.startsWith("Oracion") &&
+            !linea.startsWith("Oración")
+        ) {
+            let t = "";
+            let tit = "";
+            let desc = "";
 
             if (segmentos.length === 1) {
                 tit = segmentos[0];
@@ -200,9 +223,14 @@ window.cargarDelimitadoAPlanilla = async function() {
     });
 
     if (nuevaSemana.partes.length > 0) {
-        window.programaMes[window.semanaActivaIdx] = nuevaSemana;
-        cargarSemanaEnPlanilla(window.semanaActivaIdx);
-        await notificarYGuardarAutosave();
+        if (!Array.isArray(window.programaMes)) window.programaMes = [];
+        window.programaMes[idx] = nuevaSemana;
+        if (typeof window.cargarSemanaEnPlanilla === 'function') {
+            window.cargarSemanaEnPlanilla(idx);
+        }
+        if (typeof window.notificarYGuardarAutosave === 'function') {
+            await window.notificarYGuardarAutosave();
+        }
     }
 
     window.cerrarModalImportador();
