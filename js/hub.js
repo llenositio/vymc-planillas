@@ -953,4 +953,36 @@ document.addEventListener('DOMContentLoaded', () => {
     cargarModulosTerritorios().then((mods) => {
         if (mods) sincronizarEstadoTerritorios();
     });
+
+    document.addEventListener('change', (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLSelectElement)) return;
+        if (!target.closest('#selector-congregacion-container')) return;
+
+        const nuevoId = target.value || null;
+        const nuevoNombre = target.selectedOptions?.[0]?.textContent?.trim() || 'Congregación';
+
+        if (nuevoId) {
+            window.congregacionIdActual = nuevoId;
+            window.congregacionActual = {
+                ...(window.congregacionActual || {}),
+                id: nuevoId,
+                nombre: nuevoNombre
+            };
+        }
+
+        terrDataLoadedForCong = null;
+        sincronizarEstadoTerritorios();
+        renderizarTarjetasHub();
+
+        if (moduloActivo === 'hub') {
+            window.irAlHub();
+        } else if (pestañaActiva === 'anuncios') {
+            window.cargarAnunciosCongregacion?.();
+        } else if (moduloActivo === 'territorios') {
+            window.cambiarPestaña(pestañaActiva);
+        } else {
+            actualizarSubnavegacion();
+        }
+    });
 });
