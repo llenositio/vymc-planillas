@@ -58,58 +58,67 @@ function escapeHtmlFallback(str) {
         .replace(/'/g, '&#39;');
 }
 
-async function cargarModulosTerritorios() {
-    if (terrModulos) return terrModulos;
+async function importarModuloSeguro(ruta) {
     try {
-        const [
-            stateMod,
-            edifMod,
-            manzMod,
-            telMod,
-            salMod,
-            estMod,
-            admMod,
-            revMod,
-            uiMod
-        ] = await Promise.all([
-            import('./territorios/terr-state.js'),
-            import('./territorios/edificios.js'),
-            import('./territorios/manzanas.js'),
-            import('./territorios/telefonos.js'),
-            import('./territorios/salidas.js'),
-            import('./territorios/estadisticas.js'),
-            import('./territorios/admin.js'),
-            import('./territorios/revision-anual.js'),
-            import('./territorios/ui-helpers.js')
-        ]);
-
-        terrModulos = {
-            terrState: stateMod.state,
-            isTerrAdmin: stateMod.isAdmin,
-            canTerrAnnual: stateMod.canManageAnnualReviews,
-            loadBuildings: edifMod.loadBuildings,
-            renderEdificiosView: edifMod.renderEdificiosView,
-            loadBlocksAndFaces: manzMod.loadBlocksAndFaces,
-            renderManzanasView: manzMod.renderManzanasView,
-            checkDnvProximityAlert: manzMod.checkDnvProximityAlert,
-            loadTelephonesBatch: telMod.loadTelephonesBatch,
-            renderTelefonosView: telMod.renderTelefonosView,
-            loadSchedulesAndPoints: salMod.loadSchedulesAndPoints,
-            renderSalidasView: salMod.renderSalidasView,
-            renderSalidasFotoEnContenedor: salMod.renderSalidasFotoEnContenedor,
-            loadTerrStatistics: estMod.loadStatistics,
-            renderTerrEstadisticasView: estMod.renderTerrEstadisticasView,
-            loadTerrAdminData: admMod.loadAdminData,
-            renderTerrAdminView: admMod.renderTerrAdminView,
-            loadAnnualReviewData: revMod.loadAnnualReviewData,
-            terrToast: uiMod.showToast,
-            terrEscapeHtml: uiMod.escapeHtml
-        };
-        return terrModulos;
-    } catch (err) {
-        console.warn('Módulos de Territorios aún no disponibles en ./territorios/:', err?.message || err);
+        return await import(ruta);
+    } catch (_) {
         return null;
     }
+}
+
+async function cargarModulosTerritorios() {
+    if (terrModulos) return terrModulos;
+
+    const [
+        stateMod,
+        edifMod,
+        manzMod,
+        telMod,
+        salMod,
+        estMod,
+        admMod,
+        revMod,
+        uiMod
+    ] = await Promise.all([
+        importarModuloSeguro('./territorios/terr-state.js'),
+        importarModuloSeguro('./territorios/edificios.js'),
+        importarModuloSeguro('./territorios/manzanas.js'),
+        importarModuloSeguro('./territorios/telefonos.js'),
+        importarModuloSeguro('./territorios/salidas.js'),
+        importarModuloSeguro('./territorios/estadisticas.js'),
+        importarModuloSeguro('./territorios/admin.js'),
+        importarModuloSeguro('./territorios/revision-anual.js'),
+        importarModuloSeguro('./territorios/ui-helpers.js')
+    ]);
+
+    const hayAlguno = Boolean(
+        stateMod || edifMod || manzMod || telMod || salMod || estMod || admMod || revMod || uiMod
+    );
+    if (!hayAlguno) return null;
+
+    terrModulos = {
+        terrState: stateMod?.state || { currentTab: 'edificios', congregation: null, profile: null },
+        isTerrAdmin: stateMod?.isAdmin || (() => ['super_admin', 'superadmin', 'admin_congregacion', 'admin'].includes(obtenerRol())),
+        canTerrAnnual: stateMod?.canManageAnnualReviews || (() => false),
+        loadBuildings: edifMod?.loadBuildings || (async () => {}),
+        renderEdificiosView: edifMod?.renderEdificiosView || null,
+        loadBlocksAndFaces: manzMod?.loadBlocksAndFaces || (async () => {}),
+        renderManzanasView: manzMod?.renderManzanasView || null,
+        checkDnvProximityAlert: manzMod?.checkDnvProximityAlert || null,
+        loadTelephonesBatch: telMod?.loadTelephonesBatch || (async () => {}),
+        renderTelefonosView: telMod?.renderTelefonosView || null,
+        loadSchedulesAndPoints: salMod?.loadSchedulesAndPoints || (async () => {}),
+        renderSalidasView: salMod?.renderSalidasView || null,
+        renderSalidasFotoEnContenedor: salMod?.renderSalidasFotoEnContenedor || null,
+        loadTerrStatistics: estMod?.loadStatistics || (async () => {}),
+        renderTerrEstadisticasView: estMod?.renderTerrEstadisticasView || null,
+        loadTerrAdminData: admMod?.loadAdminData || (async () => {}),
+        renderTerrAdminView: admMod?.renderTerrAdminView || null,
+        loadAnnualReviewData: revMod?.loadAnnualReviewData || (async () => {}),
+        terrToast: uiMod?.showToast || null,
+        terrEscapeHtml: uiMod?.escapeHtml || null
+    };
+    return terrModulos;
 }
 
 function esc(str) {
@@ -135,6 +144,10 @@ function obtenerRol() {
         terrModulos?.terrState?.profile?.role ||
         'publicador'
     );
+}
+
+function esSuperAdmin() {
+    return ['super_admin', 'superadmin'].includes(obtenerRol());
 }
 
 function esPublicador() {
@@ -180,6 +193,7 @@ export function puedeGestionarAnuncios() {
 
 function puedeAccederPestanaTerritorios(pestaña, mods = null) {
     if (!pestaña.startsWith('terr_')) return true;
+    if (esSuperAdmin()) return true;
     if (esPublicador()) {
         return PESTANAS_TERRITORIOS_PUBLICADOR.includes(pestaña);
     }
@@ -216,8 +230,7 @@ function sincronizarEstadoTerritorios() {
 }
 
 async function asegurarPrimeraCongregacionSiSuperAdmin() {
-    const rol = obtenerRol();
-    if (!['super_admin', 'superadmin'].includes(rol)) return;
+    if (!esSuperAdmin()) return;
     if (obtenerCongregacionId()) return;
 
     const sb = getSupabaseClient();
@@ -275,7 +288,7 @@ async function asegurarDatosTerritorios(force = false) {
         }
     }
 
-    await Promise.all(tasks);
+    await Promise.allSettled(tasks);
     terrDataLoadedForCong = congId;
     iniciarGpsTerritorios(mods);
     return mods;
@@ -396,7 +409,9 @@ function actualizarSubnavegacion() {
         const tabEst = document.getElementById('tab-terr_estadisticas');
         const tabAdm = document.getElementById('tab-terr_admin');
 
-        if (esPublicador()) {
+        if (esSuperAdmin()) {
+            [tabEdif, tabManz, tabTel, tabSal, tabEst, tabAdm].forEach((t) => t && t.classList.remove('hidden'));
+        } else if (esPublicador()) {
             if (tabEdif) tabEdif.classList.remove('hidden');
             if (tabManz) tabManz.classList.remove('hidden');
             if (tabSal) tabSal.classList.remove('hidden');
@@ -453,17 +468,19 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
 
     if (modulo === 'territorios') {
         const mods = await asegurarDatosTerritorios();
-        if (!mods) {
+        if (!mods && !esSuperAdmin()) {
             mostrarAviso('El módulo de Territorios aún no está cargado en js/territorios/.', 'warning');
             window.irAlHub();
             return;
         }
-        if (esPublicador() && !PESTANAS_TERRITORIOS_PUBLICADOR.includes(destino)) {
-            destino = 'terr_edificios';
-        } else if (!mods.isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
-            destino = 'terr_edificios';
+        if (mods) {
+            if (!esSuperAdmin() && esPublicador() && !PESTANAS_TERRITORIOS_PUBLICADOR.includes(destino)) {
+                destino = 'terr_edificios';
+            } else if (!esSuperAdmin() && !mods.isTerrAdmin() && (destino === 'terr_estadisticas' || destino === 'terr_admin')) {
+                destino = 'terr_edificios';
+            }
+            mods.terrState.currentTab = destino.replace('terr_', '');
         }
-        mods.terrState.currentTab = destino.replace('terr_', '');
     }
 
     window.cambiarPestaña(destino);
@@ -566,29 +583,36 @@ window.cambiarPestaña = async function (pestaña) {
     if (pestaña.startsWith('terr_')) {
         const mods = await asegurarDatosTerritorios();
         const container = document.getElementById(`sec-${pestaña}`);
-        if (!mods || !container) return;
+        if (!container) return;
+
+        if (!mods) {
+            container.innerHTML = `<div class="bg-white p-6 rounded-2xl border border-amber-200 text-sm text-slate-700">No se encontraron archivos en <code>./territorios/</code> para esta vista.</div>`;
+            return;
+        }
 
         const subTab = pestaña.replace('terr_', '');
         mods.terrState.currentTab = subTab;
 
-        if (subTab === 'edificios') {
+        if (subTab === 'edificios' && typeof mods.renderEdificiosView === 'function') {
             mods.renderEdificiosView(container);
-        } else if (subTab === 'manzanas') {
+        } else if (subTab === 'manzanas' && typeof mods.renderManzanasView === 'function') {
             mods.renderManzanasView(container);
-        } else if (subTab === 'salidas') {
+        } else if (subTab === 'salidas' && typeof mods.renderSalidasView === 'function') {
             mods.renderSalidasView(container);
-        } else if (subTab === 'telefonos' && !esPublicador()) {
+        } else if (subTab === 'telefonos' && (!esPublicador() || esSuperAdmin())) {
             await mods.loadTelephonesBatch();
-            mods.renderTelefonosView(container);
-        } else if (subTab === 'estadisticas' && !esPublicador() && mods.isTerrAdmin()) {
+            if (typeof mods.renderTelefonosView === 'function') mods.renderTelefonosView(container);
+        } else if (subTab === 'estadisticas' && (esSuperAdmin() || (!esPublicador() && mods.isTerrAdmin()))) {
             await mods.loadTerrStatistics();
-            mods.renderTerrEstadisticasView(container);
-        } else if (subTab === 'admin' && !esPublicador() && mods.isTerrAdmin()) {
+            if (typeof mods.renderTerrEstadisticasView === 'function') mods.renderTerrEstadisticasView(container);
+        } else if (subTab === 'admin' && (esSuperAdmin() || (!esPublicador() && mods.isTerrAdmin()))) {
             await mods.loadTerrAdminData();
-            mods.renderTerrAdminView(container, async () => {
-                await asegurarDatosTerritorios(true);
-                window.cambiarPestaña(`terr_${mods.terrState.currentTab || 'edificios'}`);
-            });
+            if (typeof mods.renderTerrAdminView === 'function') {
+                mods.renderTerrAdminView(container, async () => {
+                    await asegurarDatosTerritorios(true);
+                    window.cambiarPestaña(`terr_${mods.terrState.currentTab || 'edificios'}`);
+                });
+            }
         }
     }
 
@@ -674,6 +698,18 @@ async function renderizarBloqueSalidasEnAnuncios(contenedor, congId) {
         const mods = await cargarModulosTerritorios();
         if (typeof mods?.renderSalidasFotoEnContenedor === 'function') {
             await mods.renderSalidasFotoEnContenedor(fotoBox, congId);
+        } else {
+            fotoBox.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900">
+                            Territorios · Salidas
+                        </span>
+                        <h4 class="text-base font-black text-slate-900">Salidas a Predicar</h4>
+                    </div>
+                    <span class="text-[11px] text-slate-400 font-semibold">Módulo de salidas no disponible</span>
+                </div>
+            `;
         }
     } catch (err) {
         console.warn('No se pudo renderizar bloque de Salidas en anuncios:', err?.message || err);
