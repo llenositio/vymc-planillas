@@ -62,6 +62,10 @@ function extraerIndiceParteDeSelect(idSelect) {
     return match ? parseInt(match[1], 10) : null;
 }
 
+function esRolAgrupadoPresidencia(idSelect) {
+    return idSelect === 'sel-presidencia' || idSelect === 'sel-repaso';
+}
+
 function duplicadoEnMismaParte(sem, idSelectExcluido, candidato) {
     const target = String(candidato ?? '').trim().toLowerCase();
     const parteIdx = extraerIndiceParteDeSelect(idSelectExcluido);
@@ -89,6 +93,9 @@ function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
     const parteIdxActual = extraerIndiceParteDeSelect(idSelectExcluido);
     if (!sem || !target) return false;
 
+    const mismoGrupoPresidencia = (idSlot) =>
+        esRolAgrupadoPresidencia(idSelectExcluido) && esRolAgrupadoPresidencia(idSlot);
+
     const slotsGenerales = [
         { id: 'sel-presidencia', val: sem.presidencia },
         { id: 'sel-oracionIni', val: sem.oracionIni },
@@ -102,7 +109,10 @@ function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
 
     if (
         slotsGenerales.some(
-            (s) => s.id !== idSelectExcluido && String(s.val ?? '').trim().toLowerCase() === target
+            (s) =>
+                s.id !== idSelectExcluido &&
+                !mismoGrupoPresidencia(s.id) &&
+                String(s.val ?? '').trim().toLowerCase() === target
         )
     ) {
         return true;
