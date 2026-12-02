@@ -111,7 +111,7 @@ async function cargarModulosTerritorios() {
         renderSalidasView: salMod?.renderSalidasView || null,
         renderSalidasFotoEnContenedor: salMod?.renderSalidasFotoEnContenedor || null,
         loadTerrStatistics: estMod?.loadStatistics || (async () => {}),
-        renderTerrEstadisticasView: estMod?.renderTerrEstadisticasView || null,
+        renderTerrEstadisticasView: estMod?.renderTerrEstadisticasView || estMod?.renderEstadisticasView || null,
         loadTerrAdminData: admMod?.loadAdminData || (async () => {}),
         renderTerrAdminView: admMod?.renderTerrAdminView || null,
         loadAnnualReviewData: revMod?.loadAnnualReviewData || (async () => {}),
