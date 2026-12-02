@@ -11,6 +11,9 @@ let activePublicChannel = null;
 let activePublicPollTimer = null;
 let activePublicHashListener = null;
 
+let activeAdminSalidasChannel = null;
+let activeAdminSalidasCongId = null;
+
 function getSb() {
   return window.supabaseClient || window.supabase;
 }
@@ -29,6 +32,23 @@ function cleanupPublicCarteleraListeners() {
     window.removeEventListener('hashchange', activePublicHashListener);
     activePublicHashListener = null;
   }
+}
+
+function cleanupAdminSalidasRealtime() {
+  const supabase = getSb();
+  if (activeAdminSalidasChannel && supabase && typeof supabase.removeChannel === 'function') {
+    supabase.removeChannel(activeAdminSalidasChannel);
+    activeAdminSalidasChannel = null;
+  }
+  activeAdminSalidasCongId = null;
+}
+
+function notificarSalidasActualizadas(congId = state.congregation?.id) {
+  window.dispatchEvent(
+    new CustomEvent('salidas-actualizadas', {
+      detail: { congregacionId: congId || null }
+    })
+  );
 }
 
 function getDraftProposalTerritories() {
@@ -307,8 +327,101 @@ function buildScheduleTableHtml(list, { adminMode = false, canWhatsApp = false }
   `;
 }
 
+function ensureAdminSalidasRealtime(container) {
+  const supabase = getSb();
+  const congId = state.congregation?.id;
+  if (!supabase || !congId) return;
+
+  if (activeAdminSalidasChannel && activeAdminSalidasCongId === congId) return;
+
+  cleanupAdminSalidasRealtime();
+  activeAdminSalidasCongId = congId;
+
+  let debounceTimer = null;
+  const triggerSync = () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(async () => {
+      if (!state.congregation?.id || state.congregation.id !== congId) return;
+      await loadSchedulesAndPoints();
+      if (!showScheduleModal && container && !container.classList.contains('hidden')) {
+        renderSalidasView(container);
+      }
+      notificarSalidasActualizadas(congId);
+    }, 150);
+  };
+
+  activeAdminSalidasChannel = supabase
+    .channel(`admin-salidas-${congId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'terr_schedules',
+        filter: `congregation_id=eq.${congId}`
+      },
+      triggerSync
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'terr_congregation_settings',
+        filter: `congregation_id=eq.${congId}`
+      },
+      triggerSync
+    )
+    .subscribe();
+}
+
+export async function renderSalidasFotoEnContenedor(contenedor, congId = state.congregation?.id) {
+  const supabase = getSb();
+  if (!contenedor || !supabase || !congId) return;
+
+  const { data: settings } = await supabase
+    .from('terr_congregation_settings')
+    .select('public_schedule_start_date, public_schedule_end_date')
+    .eq('congregation_id', congId)
+    .maybeSingle();
+
+  let query = supabase
+    .from('terr_schedules')
+    .select('*')
+    .eq('congregation_id', congId)
+    .order('date', { ascending: true })
+    .order('time', { ascending: true });
+
+  if (settings?.public_schedule_start_date) {
+    query = query.gte('date', settings.public_schedule_start_date);
+  }
+  if (settings?.public_schedule_end_date) {
+    query = query.lte('date', settings.public_schedule_end_date);
+  }
+
+  const { data: schedules } = await query;
+  const rangoTexto =
+    settings?.public_schedule_start_date && settings?.public_schedule_end_date
+      ? `Período: ${settings.public_schedule_start_date} al ${settings.public_schedule_end_date}`
+      : 'Salidas programadas';
+
+  contenedor.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900">
+          Territorios · Salidas
+        </span>
+        <h4 class="text-base font-black text-slate-900">Cartelera de Salidas al Servicio</h4>
+      </div>
+      <span class="text-[11px] text-slate-500 font-semibold">${escapeHtml(rangoTexto)}</span>
+    </div>
+    ${buildScheduleTableHtml(schedules || [], { adminMode: false, canWhatsApp: false })}
+  `;
+}
+
 export function renderSalidasView(container) {
   cleanupPublicCarteleraListeners();
+  ensureAdminSalidasRealtime(container);
 
   const adminMode = isAdmin();
   const canWhatsApp = adminMode || isMensajeroTerritorios();
@@ -412,6 +525,7 @@ export function renderSalidasView(container) {
           state.schedules = state.schedules.filter((x) => x.id !== id);
           showToast('Salida eliminada', 'info');
           renderSalidasView(container);
+          notificarSalidasActualizadas(state.congregation?.id);
         }
       };
     });
@@ -640,6 +754,7 @@ function bindScheduleModalEvents(container) {
       prefilledTerritories = '';
       showToast('Salida actualizada correctamente', 'success');
       renderSalidasView(container);
+      notificarSalidasActualizadas(state.congregation?.id);
       return;
     }
 
@@ -662,6 +777,7 @@ function bindScheduleModalEvents(container) {
     prefilledTerritories = '';
     showToast('Salida programada correctamente', 'success');
     renderSalidasView(container);
+    notificarSalidasActualizadas(state.congregation?.id);
   };
 }
 
