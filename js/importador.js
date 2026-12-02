@@ -23,6 +23,24 @@ window.volverAPasoTextoCrudo = function() {
     if (btn2) btn2.classList.add('hidden');
 };
 
+function esLineaEncabezadoOSeccion(linea) {
+    const l = String(linea || '').trim();
+    if (!l) return true;
+    return (
+        l.includes("TESOROS DE LA BIBLIA") ||
+        l.includes("SEAMOS MEJORES MAESTROS") ||
+        l.includes("NUESTRA VIDA CRISTIANA") ||
+        l.startsWith("Canción") ||
+        l.startsWith("Cancion") ||
+        l.startsWith("Palabras de conclusión") ||
+        l.startsWith("Palabras de conclusion") ||
+        /^\(\d+\s*min[s]?\.\)$/i.test(l) ||
+        /^\[.*\]$/.test(l) ||
+        /^Respuesta$/i.test(l) ||
+        /^PARA MEDITAR:/i.test(l)
+    );
+}
+
 window.convertirTextoCrudoADelimitado = function() {
     const rawEl = document.getElementById('inputTextoCrudo');
     if (!rawEl || !rawEl.value.trim()) {
@@ -37,11 +55,13 @@ window.convertirTextoCrudoADelimitado = function() {
     let semanaTexto = "";
     let lecturaTexto = "";
 
+    const regexRangoSemana = /\d+\s*(?:DE\s+[A-ZÁÉÍÓÚÑ]+\s+)?(?:-|A)\s*\d+\s+DE\s+[A-ZÁÉÍÓÚÑ]+/i;
+
     for (let i = 0; i < lineas.length; i++) {
         const l = lineas[i];
-        if (l.match(/\d+-\d+\s+DE\s+[A-ZÁÉÍÓÚÑ]+/i)) {
+        if (regexRangoSemana.test(l)) {
             semanaTexto = l;
-            if (lineas[i + 1] && !lineas[i + 1].includes('Canción') && !lineas[i + 1].includes('Cancion')) {
+            if (lineas[i + 1] && !esLineaEncabezadoOSeccion(lineas[i + 1]) && !/^\d+\./.test(lineas[i + 1])) {
                 lecturaTexto = lineas[i + 1];
             }
             break;
@@ -49,7 +69,11 @@ window.convertirTextoCrudoADelimitado = function() {
     }
 
     if (semanaTexto) {
-        resultadoLineas.push(`Semana del ${semanaTexto} // ${lecturaTexto}`);
+        resultadoLineas.push(
+            lecturaTexto
+                ? `Semana del ${semanaTexto} // ${lecturaTexto}`
+                : `Semana del ${semanaTexto}`
+        );
     }
 
     for (let i = 0; i < lineas.length; i++) {
@@ -104,20 +128,27 @@ window.convertirTextoCrudoADelimitado = function() {
             if (numParte === "1") {
                 resultadoLineas.push(`${tiempo} // ${l} // Discurso`);
             } else if (numParte === "2") {
-                resultadoLineas.push(`${tiempo} // ${l} // Preguntas y respuestas, ${lecturaTexto}`);
+                const extraPerlas = lecturaTexto ? `Preguntas y respuestas, ${lecturaTexto}` : `Preguntas y respuestas`;
+                resultadoLineas.push(`${tiempo} // ${l} // ${extraPerlas}`);
             } else if (numParte === "3") {
                 const detLectura = restTexto.replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
                 resultadoLineas.push(`${tiempo} // 3. Lectura de la Biblia // ${detLectura}`);
             } else {
                 const partesLinea = restTexto.split('.');
                 const titulo = `${numParte}. ${partesLinea[0].trim()}`;
-                const descripcion = partesLinea.slice(1).join('.').replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
+                let descripcion = partesLinea.slice(1).join('.').replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
 
-                if (descripcion) {
-                    resultadoLineas.push(`${tiempo} // ${titulo} // ${descripcion}`);
-                } else {
-                    resultadoLineas.push(`${tiempo} // ${titulo} // `);
+                if (!descripcion && lineas[i + 1]) {
+                    let k = i + 1;
+                    while (k < lineas.length && /^\(\d+\s*min[s]?\.\)$/i.test(lineas[k])) {
+                        k++;
+                    }
+                    if (lineas[k] && !esLineaEncabezadoOSeccion(lineas[k]) && !/^\d+\./.test(lineas[k])) {
+                        descripcion = lineas[k].replace(/\(\d+\s*min[s]?\.\)/i, '').trim();
+                    }
                 }
+
+                resultadoLineas.push(`${tiempo} // ${titulo} // ${descripcion}`);
             }
         }
     }
@@ -143,7 +174,10 @@ window.cargarDelimitadoAPlanilla = async function() {
     }
 
     const outEl = document.getElementById('outputTextoDelimitado');
-    if (!outEl || !outEl.value.trim()) return;
+    if (!outEl || !outEl.value.trim()) {
+        alert("No hay texto formateado para cargar.");
+        return;
+    }
 
     const idx = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
     const semanaPrevia = (Array.isArray(window.programaMes) && window.programaMes[idx]) ? window.programaMes[idx] : {};
@@ -222,15 +256,21 @@ window.cargarDelimitadoAPlanilla = async function() {
         }
     });
 
-    if (nuevaSemana.partes.length > 0) {
-        if (!Array.isArray(window.programaMes)) window.programaMes = [];
-        window.programaMes[idx] = nuevaSemana;
-        if (typeof window.cargarSemanaEnPlanilla === 'function') {
-            window.cargarSemanaEnPlanilla(idx);
-        }
-        if (typeof window.notificarYGuardarAutosave === 'function') {
-            await window.notificarYGuardarAutosave();
-        }
+    if (nuevaSemana.partes.length === 0) {
+        alert("No se detectaron partes válidas en el texto para cargar en la semana.");
+        return;
+    }
+
+    if (!Array.isArray(window.programaMes)) window.programaMes = [];
+    window.programaMes[idx] = nuevaSemana;
+    if (typeof window.renderizarSelectorSemanas === 'function') {
+        window.renderizarSelectorSemanas();
+    }
+    if (typeof window.cargarSemanaEnPlanilla === 'function') {
+        window.cargarSemanaEnPlanilla(idx);
+    }
+    if (typeof window.notificarYGuardarAutosave === 'function') {
+        await window.notificarYGuardarAutosave();
     }
 
     window.cerrarModalImportador();
