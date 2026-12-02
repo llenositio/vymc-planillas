@@ -69,18 +69,33 @@ function asegurarContenedorSelectorMesesTablero() {
     let wrap = document.getElementById('vymc-tablero-meses-control');
     if (wrap) return wrap;
 
-    const inputMes = document.getElementById('inputNombreMes');
     const btnGuardar = document.querySelector("button[onclick*='guardarMesManual']");
-    const ancla = inputMes?.closest('.flex, .grid, div') || btnGuardar?.parentElement;
-    if (!ancla || !ancla.parentElement) return null;
+    const btnImprimir = Array.from(document.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Imprimir')
+    );
+    const inputMes = document.getElementById('inputNombreMes');
 
     wrap = document.createElement('div');
     wrap.id = 'vymc-tablero-meses-control';
-    wrap.className = 'relative inline-block text-left';
+    wrap.className = 'relative inline-flex items-center';
 
-    const filaPadre = ancla.parentElement;
-    filaPadre.appendChild(wrap);
-    return wrap;
+    if (btnGuardar && btnGuardar.parentElement) {
+        btnGuardar.parentElement.appendChild(wrap);
+        return wrap;
+    }
+
+    if (btnImprimir && btnImprimir.parentElement) {
+        btnImprimir.parentElement.appendChild(wrap);
+        return wrap;
+    }
+
+    const ancla = inputMes?.closest('.flex, .grid, div');
+    if (ancla && ancla.parentElement) {
+        ancla.parentElement.appendChild(wrap);
+        return wrap;
+    }
+
+    return null;
 }
 
 window.refrescarSelectorMesesTableroVyMC = async function() {
@@ -107,44 +122,44 @@ window.refrescarSelectorMesesTableroVyMC = async function() {
     const popoverHtml = popoverMesesTableroAbierto
         ? `
             <div id="vymc-tablero-meses-popover"
-                class="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white border border-slate-300 rounded-2xl shadow-xl p-3.5 z-40 space-y-2.5">
+                class="fixed left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 top-36 w-[min(22rem,calc(100vw-2rem))] bg-white border border-slate-300 rounded-2xl shadow-2xl p-4 z-50 space-y-3">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span class="text-xs font-black text-slate-900 uppercase tracking-wide">
                         Meses en Tablero de Anuncios
                     </span>
                     <button type="button" id="btn-cerrar-popover-meses"
-                        class="text-slate-400 hover:text-slate-700 text-xs font-bold px-1.5 py-0.5">
+                        class="text-slate-400 hover:text-slate-700 text-xs font-bold px-2 py-0.5 rounded-lg hover:bg-slate-100 cursor-pointer">
                         ✕
                     </button>
                 </div>
                 <p class="text-[11px] text-slate-500 leading-snug">
                     Marcá el mes y año exacto que querés mostrar en el Tablero:
                 </p>
-                <div id="vymc-lista-checks-meses" class="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                <div id="vymc-lista-checks-meses" class="max-h-60 overflow-y-auto space-y-1.5 pr-1">
                     ${
                         disponibles.length > 0
                             ? disponibles.map((mesLabel) => {
                                 const checked = seleccionados.includes(mesLabel) ? 'checked' : '';
                                 return `
-                                    <label class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-amber-50/60 cursor-pointer text-xs font-bold text-slate-800">
+                                    <label class="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-amber-50/70 cursor-pointer text-xs font-bold text-slate-800 transition">
                                         <input type="checkbox" value="${escaparAtributoHTML(mesLabel)}" ${checked}
-                                            class="chk-mes-tablero w-4 h-4 rounded text-amber-600 cursor-pointer" />
+                                            class="chk-mes-tablero w-4 h-4 rounded text-amber-600 cursor-pointer shrink-0" />
                                         <span class="truncate">${escaparAtributoHTML(mesLabel)}</span>
                                     </label>
                                 `;
                             }).join('')
-                            : `<div class="text-xs text-slate-500 py-3 text-center">
+                            : `<div class="text-xs text-slate-500 py-4 text-center">
                                 Guardá o escribí un mes/año (ej. <b>DICIEMBRE 2026</b>) para seleccionarlo.
                                </div>`
                     }
                 </div>
-                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
                     <button type="button" id="btn-limpiar-meses-tablero"
-                        class="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1">
+                        class="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 transition cursor-pointer">
                         Quitar todos
                     </button>
                     <button type="button" id="btn-aplicar-meses-tablero"
-                        class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-xs transition">
+                        class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition cursor-pointer">
                         Guardar en Tablero
                     </button>
                 </div>
@@ -157,12 +172,12 @@ window.refrescarSelectorMesesTableroVyMC = async function() {
             class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition shadow-xs cursor-pointer ${
                 seleccionados.length > 0
                     ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                    : 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
             }"
             title="Elegir qué meses (mes y año) se muestran en el Tablero de Anuncios">
-            <i class="fa-solid fa-bullhorn text-amber-600"></i>
-            <span class="max-w-[260px] truncate">${escaparAtributoHTML(resumenBoton)}</span>
-            <i class="fa-solid fa-chevron-down text-[10px] opacity-75"></i>
+            <i class="fa-solid fa-bullhorn ${seleccionados.length > 0 ? 'text-amber-600' : 'text-white'}"></i>
+            <span class="max-w-[210px] truncate">${escaparAtributoHTML(resumenBoton)}</span>
+            <i class="fa-solid fa-chevron-down text-[10px] opacity-80"></i>
         </button>
         ${popoverHtml}
     `;
