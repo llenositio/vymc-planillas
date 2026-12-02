@@ -94,6 +94,7 @@ async function cargarModulosTerritorios() {
             renderTelefonosView: telMod.renderTelefonosView,
             loadSchedulesAndPoints: salMod.loadSchedulesAndPoints,
             renderSalidasView: salMod.renderSalidasView,
+            renderSalidasFotoEnContenedor: salMod.renderSalidasFotoEnContenedor,
             loadTerrStatistics: estMod.loadStatistics,
             renderTerrEstadisticasView: estMod.renderTerrEstadisticasView,
             loadTerrAdminData: admMod.loadAdminData,
@@ -653,6 +654,22 @@ async function renderizarPdfsEnCanvas(anuncios) {
     }
 }
 
+async function renderizarBloqueSalidasEnAnuncios(contenedor, congId) {
+    if (!contenedor || !congId) return;
+    const mods = await cargarModulosTerritorios();
+    if (typeof mods?.renderSalidasFotoEnContenedor !== 'function') return;
+
+    let fotoBox = document.getElementById('bloque-foto-salidas-anuncios');
+    if (!fotoBox) {
+        fotoBox = document.createElement('div');
+        fotoBox.id = 'bloque-foto-salidas-anuncios';
+        fotoBox.className = 'col-span-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5';
+        contenedor.prepend(fotoBox);
+    }
+
+    await mods.renderSalidasFotoEnContenedor(fotoBox, congId);
+}
+
 window.cargarAnunciosCongregacion = async function () {
     const contenedor = document.getElementById('contenedorCuadritosAnuncios');
     if (!contenedor) return;
@@ -675,89 +692,92 @@ window.cargarAnunciosCongregacion = async function () {
 
     if (error) {
         contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${esc(error.message)}</div>`;
+        await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
         return;
     }
 
     const anuncios = data || [];
-    if (anuncios.length === 0) {
-        contenedor.innerHTML = `<div class="col-span-full bg-white p-8 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Todavía no hay anuncios publicados en esta congregación.</div>`;
-        return;
-    }
-
     const puedeBorrar = puedeGestionarAnuncios();
 
-    contenedor.innerHTML = anuncios.map((item) => {
-        const cat = etiquetaCategoria(item.categoria);
-        const fechaStr = item.creado_en
-            ? new Date(item.creado_en).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
-            : '';
+    const tarjetasHtml = anuncios.length === 0
+        ? `<div class="col-span-full bg-white p-8 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Todavía no hay anuncios publicados en esta congregación.</div>`
+        : anuncios.map((item) => {
+            const cat = etiquetaCategoria(item.categoria);
+            const fechaStr = item.creado_en
+                ? new Date(item.creado_en).toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
+                : '';
 
-        const tienePdf = Boolean(item.pdf_url);
-        const claseTarjeta = tienePdf
-            ? 'md:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition'
-            : 'bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition';
+            const tienePdf = Boolean(item.pdf_url);
+            const claseTarjeta = tienePdf
+                ? 'md:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition'
+                : 'bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4 hover:shadow-md transition';
 
-        const enlaceHtml = item.enlace_url
-            ? `<a href="${esc(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-xs">
-                  <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                  <span>${esc(item.enlace_texto || 'Abrir enlace')}</span>
-               </a>`
-            : '';
+            const enlaceHtml = item.enlace_url
+                ? `<a href="${esc(item.enlace_url)}" target="_blank" rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-xs">
+                      <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                      <span>${esc(item.enlace_texto || 'Abrir enlace')}</span>
+                   </a>`
+                : '';
 
-        const pdfHtml = item.pdf_url
-            ? `<div class="w-full space-y-2.5">
-                  <div id="pdf-canvas-box-${esc(item.id)}"
-                      class="w-full max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-slate-100 p-2 space-y-3">
-                      <div class="text-xs text-slate-500 text-center py-6">Cargando páginas del PDF...</div>
-                  </div>
-                  <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
-                      <i class="fa-solid fa-file-pdf text-rose-600"></i>
-                      <span class="truncate max-w-[260px]">${esc(item.pdf_nombre || 'Abrir PDF en otra pestaña')}</span>
-                  </a>
-               </div>`
-            : '';
+            const pdfHtml = item.pdf_url
+                ? `<div class="w-full space-y-2.5">
+                      <div id="pdf-canvas-box-${esc(item.id)}"
+                          class="w-full max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-slate-100 p-2 space-y-3">
+                          <div class="text-xs text-slate-500 text-center py-6">Cargando páginas del PDF...</div>
+                      </div>
+                      <a href="${esc(item.pdf_url)}" target="_blank" rel="noopener noreferrer"
+                          class="inline-flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+                          <i class="fa-solid fa-file-pdf text-rose-600"></i>
+                          <span class="truncate max-w-[260px]">${esc(item.pdf_nombre || 'Abrir PDF en otra pestaña')}</span>
+                      </a>
+                   </div>`
+                : '';
 
-        const borrarHtml = puedeBorrar
-            ? `<button type="button" onclick="window.eliminarAnuncio('${item.id}', '${esc(item.pdf_path || '')}')"
-                  class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg transition cursor-pointer" title="Eliminar anuncio">
-                  <i class="fa-solid fa-trash-can"></i>
-               </button>`
-            : '';
+            const borrarHtml = puedeBorrar
+                ? `<button type="button" onclick="window.eliminarAnuncio('${item.id}', '${esc(item.pdf_path || '')}')"
+                      class="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg transition cursor-pointer" title="Eliminar anuncio">
+                      <i class="fa-solid fa-trash-can"></i>
+                   </button>`
+                : '';
 
-        return `
-            <article class="${claseTarjeta}">
-                <div class="space-y-2.5">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${cat.clase}">
-                            ${esc(cat.texto)}
-                        </span>
-                        <div class="flex items-center gap-2">
-                            <span class="text-[11px] text-slate-400 font-medium">${esc(fechaStr)}</span>
-                            ${borrarHtml}
+            return `
+                <article class="${claseTarjeta}">
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${cat.clase}">
+                                ${esc(cat.texto)}
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <span class="text-[11px] text-slate-400 font-medium">${esc(fechaStr)}</span>
+                                ${borrarHtml}
+                            </div>
                         </div>
+                        <h4 class="text-base font-black text-slate-900 leading-snug">
+                            ${esc(item.titulo)}
+                        </h4>
+                        ${
+                            item.descripcion
+                                ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${esc(item.descripcion)}</p>`
+                                : ''
+                        }
                     </div>
-                    <h4 class="text-base font-black text-slate-900 leading-snug">
-                        ${esc(item.titulo)}
-                    </h4>
+
                     ${
-                        item.descripcion
-                            ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${esc(item.descripcion)}</p>`
+                        (enlaceHtml || pdfHtml)
+                            ? `<div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">${enlaceHtml}${pdfHtml}</div>`
                             : ''
                     }
-                </div>
+                </article>
+            `;
+        }).join('');
 
-                ${
-                    (enlaceHtml || pdfHtml)
-                        ? `<div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">${enlaceHtml}${pdfHtml}</div>`
-                        : ''
-                }
-            </article>
-        `;
-    }).join('');
+    contenedor.innerHTML = `<div id="bloque-foto-salidas-anuncios" class="col-span-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5"></div>` + tarjetasHtml;
 
-    await renderizarPdfsEnCanvas(anuncios);
+    await Promise.all([
+        renderizarBloqueSalidasEnAnuncios(contenedor, congId),
+        renderizarPdfsEnCanvas(anuncios)
+    ]);
 };
 
 window.eliminarAnuncio = async function (anuncioId, pdfPath = '') {
@@ -952,6 +972,17 @@ document.addEventListener('DOMContentLoaded', () => {
     renderizarTarjetasHub();
     cargarModulosTerritorios().then((mods) => {
         if (mods) sincronizarEstadoTerritorios();
+    });
+
+    window.addEventListener('salidas-actualizadas', async (e) => {
+        if (pestañaActiva !== 'anuncios') return;
+        const congId = obtenerCongregacionId();
+        const eventoCongId = e?.detail?.congregacionId;
+        if (congId && eventoCongId && String(congId) !== String(eventoCongId)) return;
+        const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+        if (contenedor && congId) {
+            await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
+        }
     });
 
     document.addEventListener('change', (e) => {
