@@ -12,6 +12,109 @@ function escaparAtributoHTML(valor) {
         .replace(/>/g, '&gt;');
 }
 
+function mostrarAvisoAsignacion(mensaje, tipo = 'warning') {
+    if (typeof window.mostrarToast === 'function') {
+        window.mostrarToast(mensaje, tipo);
+    } else {
+        alert(mensaje);
+    }
+}
+
+function obtenerValorAsignacionPorId(sem, idSelect) {
+    if (!sem) return '';
+    if (idSelect === 'sel-presidencia') return sem.presidencia || '';
+    if (idSelect === 'sel-oracionIni') return sem.oracionIni || '';
+    if (idSelect === 'sel-repaso') return sem.repaso || '';
+    if (idSelect === 'sel-oracionFin') return sem.oracionFin || '';
+    if (idSelect === 'sel-domPresi') return sem.domPresi || '';
+    if (idSelect === 'sel-domLector') return sem.domLector || '';
+    if (idSelect === 'sel-conductorAtalaya') return sem.asigConductorAtalaya || '';
+    if (idSelect === 'sel-oracionDomFin') return sem.asigOracionDomFin || '';
+    if (idSelect.startsWith('sel-parte-ayu-')) {
+        const idx = parseInt(idSelect.replace('sel-parte-ayu-', ''), 10);
+        return sem.partes?.[idx]?.asigAyudante || '';
+    }
+    if (idSelect.startsWith('sel-parteB-ayu-')) {
+        const idx = parseInt(idSelect.replace('sel-parteB-ayu-', ''), 10);
+        return sem.partes?.[idx]?.asigBAyudante || '';
+    }
+    if (idSelect.startsWith('sel-parteC-ayu-')) {
+        const idx = parseInt(idSelect.replace('sel-parteC-ayu-', ''), 10);
+        return sem.partes?.[idx]?.asigCAyudante || '';
+    }
+    if (idSelect.startsWith('sel-parteB-')) {
+        const idx = parseInt(idSelect.replace('sel-parteB-', ''), 10);
+        return sem.partes?.[idx]?.asigB || '';
+    }
+    if (idSelect.startsWith('sel-parteC-')) {
+        const idx = parseInt(idSelect.replace('sel-parteC-', ''), 10);
+        return sem.partes?.[idx]?.asigC || '';
+    }
+    if (idSelect.startsWith('sel-parte-')) {
+        const idx = parseInt(idSelect.replace('sel-parte-', ''), 10);
+        return sem.partes?.[idx]?.asig || '';
+    }
+    return '';
+}
+
+function extraerIndiceParteDeSelect(idSelect) {
+    const match = String(idSelect || '').match(/^sel-parte[BC]?(?:-ayu)?-(\d+)$/);
+    return match ? parseInt(match[1], 10) : null;
+}
+
+function duplicadoEnMismaParte(sem, idSelectExcluido, candidato) {
+    const target = String(candidato ?? '').trim().toLowerCase();
+    const parteIdx = extraerIndiceParteDeSelect(idSelectExcluido);
+    if (!sem || !target || parteIdx === null) return false;
+
+    const p = sem.partes?.[parteIdx];
+    if (!p) return false;
+
+    const slotsMismaParte = [
+        { id: `sel-parte-${parteIdx}`, val: p.asig },
+        { id: `sel-parte-ayu-${parteIdx}`, val: p.asigAyudante },
+        { id: `sel-parteB-${parteIdx}`, val: p.asigB },
+        { id: `sel-parteB-ayu-${parteIdx}`, val: p.asigBAyudante },
+        { id: `sel-parteC-${parteIdx}`, val: p.asigC },
+        { id: `sel-parteC-ayu-${parteIdx}`, val: p.asigCAyudante }
+    ];
+
+    return slotsMismaParte.some(
+        (s) => s.id !== idSelectExcluido && String(s.val ?? '').trim().toLowerCase() === target
+    );
+}
+
+function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
+    const target = String(candidato ?? '').trim().toLowerCase();
+    const parteIdxActual = extraerIndiceParteDeSelect(idSelectExcluido);
+    if (!sem || !target) return false;
+
+    const slotsGenerales = [
+        { id: 'sel-presidencia', val: sem.presidencia },
+        { id: 'sel-oracionIni', val: sem.oracionIni },
+        { id: 'sel-repaso', val: sem.repaso },
+        { id: 'sel-oracionFin', val: sem.oracionFin },
+        { id: 'sel-domPresi', val: sem.domPresi },
+        { id: 'sel-domLector', val: sem.domLector },
+        { id: 'sel-conductorAtalaya', val: sem.asigConductorAtalaya },
+        { id: 'sel-oracionDomFin', val: sem.asigOracionDomFin }
+    ];
+
+    if (
+        slotsGenerales.some(
+            (s) => s.id !== idSelectExcluido && String(s.val ?? '').trim().toLowerCase() === target
+        )
+    ) {
+        return true;
+    }
+
+    return (sem.partes || []).some((p, idx) => {
+        if (!p || idx === parteIdxActual) return false;
+        const vals = [p.asig, p.asigAyudante, p.asigB, p.asigBAyudante, p.asigC, p.asigCAyudante];
+        return vals.some((v) => String(v ?? '').trim().toLowerCase() === target);
+    });
+}
+
 /* SELECTOR DE MESES PUBLICADOS EN TABLERO (NOMBRE Y AÑO EXPLÍCITOS) */
 let mesesDisponiblesTableroVyMC = [];
 let popoverMesesTableroAbierto = false;
@@ -806,6 +909,16 @@ window.guardarAsignacionSemana = function(idSelect) {
     const sem = window.programaMes[window.semanaActivaIdx];
     if (!sem) return;
 
+    const valorAnterior = obtenerValorAsignacionPorId(sem, idSelect);
+
+    if (val && duplicadoEnMismaParte(sem, idSelect, val)) {
+        el.value = valorAnterior;
+        mostrarAvisoAsignacion(`"${val}" no puede figurar dos veces en la misma parte.`, 'warning');
+        return;
+    }
+
+    const tieneOtraAsignacionEnSemana = val && duplicadoEnOtraParteDeSemana(sem, idSelect, val);
+
     if (idSelect === 'sel-presidencia') sem.presidencia = val;
     else if (idSelect === 'sel-oracionIni') sem.oracionIni = val;
     else if (idSelect === 'sel-repaso') sem.repaso = val;
@@ -836,6 +949,10 @@ window.guardarAsignacionSemana = function(idSelect) {
 
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
+
+    if (tieneOtraAsignacionEnSemana) {
+        mostrarAvisoAsignacion(`Aviso: "${val}" ya tiene otra asignación esta semana.`, 'info');
+    }
 };
 
 window.actualizarTipoSemana = function(nuevoTipo) {
