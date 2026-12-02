@@ -1,4 +1,4 @@
-import { state, isSuperadmin } from './state.js';
+import { state, isSuperadmin } from './terr-state.js';
 import {
   showToast,
   getDistanceMeters,
