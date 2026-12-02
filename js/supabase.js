@@ -21,6 +21,7 @@ window.congregacionIdActual = null;
 window.congregacionActual = null;
 window.slugCongregacionActual = "";
 window.rolUsuarioActual = null;
+window.mesesPublicadosTableroVyMC = window.mesesPublicadosTableroVyMC || [];
 let canalRealtimePublico = null;
 let listenerVisibilidadAVRegistrado = false;
 
@@ -63,6 +64,177 @@ function reemplazarCanalRealtimePublico(nombreCanal, configSuscripcion, onCambio
         .on('postgres_changes', configSuscripcion, onCambio)
         .subscribe();
 }
+
+function normalizarListaMesesPublicados(rawLista) {
+    if (!Array.isArray(rawLista)) return [];
+    const vistos = new Set();
+    const limpios = [];
+    rawLista.forEach((item) => {
+        const txt = String(item || '').trim().toUpperCase();
+        if (!txt || vistos.has(txt)) return;
+        vistos.add(txt);
+        limpios.push(txt);
+    });
+    return limpios.sort((a, b) => {
+        const numA = typeof window.parsearMesAnoANumero === 'function' ? (window.parsearMesAnoANumero(a) || 0) : 0;
+        const numB = typeof window.parsearMesAnoANumero === 'function' ? (window.parsearMesAnoANumero(b) || 0) : 0;
+        if (numA && numB && numA !== numB) return numA - numB;
+        return a.localeCompare(b, 'es');
+    });
+}
+
+window.cargarMesesPublicadosTableroVyMC = async function(congId = window.congregacionIdActual) {
+    if (!congId) {
+        window.mesesPublicadosTableroVyMC = [];
+        return [];
+    }
+
+    const { data, error } = await db
+        .from('vymc_tablero_meses')
+        .select('meses_publicados')
+        .eq('congregacion_id', congId)
+        .maybeSingle();
+
+    if (error) {
+        console.error("Error cargando meses publicados de VyMC:", error);
+        return window.mesesPublicadosTableroVyMC || [];
+    }
+
+    const lista = normalizarListaMesesPublicados(data?.meses_publicados);
+    window.mesesPublicadosTableroVyMC = lista;
+    if (typeof window.refrescarSelectorMesesTableroVyMC === 'function') {
+        window.refrescarSelectorMesesTableroVyMC();
+    }
+    return lista;
+};
+
+window.guardarMesesPublicadosTableroVyMC = async function(mesesArray, congId = window.congregacionIdActual) {
+    if (!['super_admin', 'admin_congregacion', 'editor_vymc'].includes(window.rolUsuarioActual)) {
+        alert("Tu usuario no tiene permisos para modificar los meses publicados en el tablero.");
+        return false;
+    }
+    if (!congId) {
+        alert("No hay congregación activa seleccionada.");
+        return false;
+    }
+
+    const listaNormalizada = normalizarListaMesesPublicados(mesesArray);
+    const { error } = await db
+        .from('vymc_tablero_meses')
+        .upsert(
+            {
+                congregacion_id: congId,
+                meses_publicados: listaNormalizada,
+                updated_at: new Date().toISOString()
+            },
+            { onConflict: 'congregacion_id' }
+        );
+
+    if (error) {
+        console.error("Error guardando meses publicados en tablero VyMC:", error);
+        alert("No se pudieron guardar los meses para el tablero: " + error.message);
+        return false;
+    }
+
+    window.mesesPublicadosTableroVyMC = listaNormalizada;
+    if (typeof window.refrescarSelectorMesesTableroVyMC === 'function') {
+        window.refrescarSelectorMesesTableroVyMC();
+    }
+    window.dispatchEvent(
+        new CustomEvent('vymc-tablero-actualizado', {
+            detail: { congregacionId: congId, meses: listaNormalizada }
+        })
+    );
+    return true;
+};
+
+window.renderizarMesesVyMCEnTableroAnuncios = async function(contenedor, congId = window.congregacionIdActual) {
+    if (!contenedor || !congId) return;
+
+    const mesesElegidos = await window.cargarMesesPublicadosTableroVyMC(congId);
+    if (!mesesElegidos || mesesElegidos.length === 0) {
+        contenedor.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                        VyMC · Programa
+                    </span>
+                    <h4 class="text-base font-black text-slate-900">Planilla de Reuniones VyMC</h4>
+                </div>
+                <span class="text-[11px] text-slate-400 font-semibold">Sin meses seleccionados</span>
+            </div>
+            <p class="text-xs text-slate-500">
+                No hay meses de VyMC habilitados para el tablero en este momento.
+            </p>
+        `;
+        return;
+    }
+
+    const { data: planillas, error } = await db
+        .from('planillas')
+        .select('mes_ano, html_publico')
+        .eq('congregacion_id', congId)
+        .in('mes_ano', mesesElegidos);
+
+    if (error) {
+        console.error("Error cargando snapshots VyMC para tablero:", error);
+        contenedor.innerHTML = `
+            <p class="text-xs text-rose-700 font-semibold">
+                Error al cargar la planilla de VyMC: ${error.message}
+            </p>
+        `;
+        return;
+    }
+
+    const mapaSnapshots = new Map(
+        (planillas || []).map((p) => [String(p.mes_ano || '').trim().toUpperCase(), p.html_publico || ''])
+    );
+
+    const bloquesHtml = mesesElegidos.map((mesLabel) => {
+        const snap = mapaSnapshots.get(mesLabel);
+        if (!snap) {
+            return `
+                <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-center text-xs text-amber-900 font-semibold">
+                    El mes <b>${mesLabel}</b> está seleccionado para el tablero, pero aún no tiene una planilla guardada.
+                </div>
+            `;
+        }
+        return `
+            <div class="space-y-2">
+                <div class="flex items-center justify-between border-b border-amber-200 pb-1.5">
+                    <span class="text-xs font-black uppercase tracking-wider text-amber-950">
+                        ${mesLabel}
+                    </span>
+                    <span class="text-[11px] text-slate-500 font-semibold">
+                        Actualizada en tiempo real
+                    </span>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white p-2">
+                    ${snap}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    contenedor.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                    VyMC · Programa
+                </span>
+                <h4 class="text-base font-black text-slate-900">
+                    Planillas VyMC Publicadas (${mesesElegidos.join(' · ')})
+                </h4>
+            </div>
+            <span class="text-[11px] text-slate-500 font-semibold">
+                Meses habilitados: ${mesesElegidos.join(', ')}
+            </span>
+        </div>
+        <div class="space-y-6">
+            ${bloquesHtml}
+        </div>
+    `;
+};
 
 // Verificar sesión o activar Vista Pública al cargar la página
 window.addEventListener('DOMContentLoaded', async () => {
@@ -478,6 +650,7 @@ async function cargarPerfilUsuario(user) {
 
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
     if (typeof cargarPlanillaDesdeSupabase === 'function') await cargarPlanillaDesdeSupabase();
+    if (typeof window.cargarMesesPublicadosTableroVyMC === 'function') await window.cargarMesesPublicadosTableroVyMC();
     if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') await window.cargarElegiblesAVDesdeSupabase();
     if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') await window.cargarPlanillaAVDesdeSupabase();
 }
@@ -670,6 +843,7 @@ window.cambiarCongregacionSuperAdmin = async function(nuevaCongreId) {
 
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
     if (typeof cargarPlanillaDesdeSupabase === 'function') await cargarPlanillaDesdeSupabase();
+    if (typeof window.cargarMesesPublicadosTableroVyMC === 'function') await window.cargarMesesPublicadosTableroVyMC();
     if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') await window.cargarElegiblesAVDesdeSupabase();
     if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') await window.cargarPlanillaAVDesdeSupabase();
     if (typeof window.cargarGestionUsuarios === 'function' && !document.getElementById('sec-usuarios')?.classList.contains('hidden')) {
@@ -705,6 +879,7 @@ window.cerrarSesion = async function() {
     window.rolUsuarioActual = null;
     window.listaHermanos = [];
     window.programaMes = [];
+    window.mesesPublicadosTableroVyMC = [];
 
     const contenedor = document.getElementById('selector-congregacion-container');
     if (contenedor) contenedor.innerHTML = '';
@@ -1149,6 +1324,7 @@ window.cargarPlanillaDesdeSupabase = async function() {
     }
 
     if (typeof window.actualizarLinkPublico === 'function') window.actualizarLinkPublico();
+    if (typeof window.refrescarSelectorMesesTableroVyMC === 'function') window.refrescarSelectorMesesTableroVyMC();
 };
 
 /**
@@ -1257,5 +1433,13 @@ window.guardarPlanillaEnSupabase = async function() {
             estado.classList.remove('opacity-0');
             setTimeout(() => estado.classList.add('opacity-0'), 2500);
         }
+        if (typeof window.refrescarSelectorMesesTableroVyMC === 'function') {
+            await window.refrescarSelectorMesesTableroVyMC();
+        }
+        window.dispatchEvent(
+            new CustomEvent('vymc-tablero-actualizado', {
+                detail: { congregacionId: window.congregacionIdActual, mesAno: mesClave }
+            })
+        );
     }
 };
