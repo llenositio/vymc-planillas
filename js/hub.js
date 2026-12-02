@@ -661,8 +661,6 @@ async function renderizarPdfsEnCanvas(anuncios) {
 
 async function renderizarBloqueSalidasEnAnuncios(contenedor, congId) {
     if (!contenedor || !congId) return;
-    const mods = await cargarModulosTerritorios();
-    if (typeof mods?.renderSalidasFotoEnContenedor !== 'function') return;
 
     let fotoBox = document.getElementById('bloque-foto-salidas-anuncios');
     if (!fotoBox) {
@@ -672,7 +670,14 @@ async function renderizarBloqueSalidasEnAnuncios(contenedor, congId) {
         contenedor.prepend(fotoBox);
     }
 
-    await mods.renderSalidasFotoEnContenedor(fotoBox, congId);
+    try {
+        const mods = await cargarModulosTerritorios();
+        if (typeof mods?.renderSalidasFotoEnContenedor === 'function') {
+            await mods.renderSalidasFotoEnContenedor(fotoBox, congId);
+        }
+    } catch (err) {
+        console.warn('No se pudo renderizar bloque de Salidas en anuncios:', err?.message || err);
+    }
 }
 
 async function renderizarBloqueVyMCEnAnuncios(contenedor, congId) {
@@ -848,16 +853,11 @@ window.cargarAnunciosCongregacion = async function () {
             `;
         }).join('');
 
-    contenedor.innerHTML =
-        `<div id="bloque-foto-salidas-anuncios" class="col-span-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5"></div>` +
-        `<div id="bloque-foto-vymc-anuncios" class="col-span-full bg-white rounded-2xl border border-amber-200 shadow-sm p-5"></div>` +
-        tarjetasHtml;
+    contenedor.innerHTML = tarjetasHtml;
 
-    await Promise.all([
-        renderizarBloqueSalidasEnAnuncios(contenedor, congId),
-        renderizarBloqueVyMCEnAnuncios(contenedor, congId),
-        renderizarPdfsEnCanvas(anuncios)
-    ]);
+    await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
+    await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
+    await renderizarPdfsEnCanvas(anuncios);
 };
 
 window.eliminarAnuncio = async function (anuncioId, pdfPath = '') {
