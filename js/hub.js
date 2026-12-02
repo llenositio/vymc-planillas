@@ -70,7 +70,7 @@ async function cargarModulosTerritorios() {
             revMod,
             uiMod
         ] = await Promise.all([
-            import('./territorios/state.js'),
+            import('./territorios/terr-state.js'),
             import('./territorios/edificios.js'),
             import('./territorios/manzanas.js'),
             import('./territorios/telefonos.js'),
