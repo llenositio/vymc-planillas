@@ -1,4 +1,4 @@
-import { state, canManageAnnualReviews } from './state.js';
+import { state, canManageAnnualReviews } from './terr-state.js';
 import { showToast, getDistanceMeters, escapeHtml, fetchAllRows, formatRelativeDate } from './ui-helpers.js';
 import { ensurePackagesAssigned } from './telefonos.js';
 
