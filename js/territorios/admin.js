@@ -204,3 +204,7 @@ export function renderAdminView(container, onDataChanged) {
     }
   }
 }
+
+export function renderTerrAdminView(container, onDataChanged) {
+  return renderAdminView(container, onDataChanged);
+}
