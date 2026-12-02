@@ -46,6 +46,8 @@ let archivoPdfSeleccionado = null;
 let terrModulos = null;
 let terrDataLoadedForCong = null;
 let gpsWatchId = null;
+let canalRealtimeAnunciosVyMC = null;
+let canalRealtimeAnunciosVyMCCongId = null;
 
 function escapeHtmlFallback(str) {
     return String(str ?? '')
@@ -157,7 +159,7 @@ function obtenerNombreCongregacion() {
 }
 
 function getSupabaseClient() {
-    return window.supabaseClient || window.supabase || null;
+    return window.supabaseClient || window.supabase || window.db || null;
 }
 
 export function puedeVerModulo(modulo) {
@@ -535,6 +537,9 @@ window.cambiarPestaña = async function (pestaña) {
             const idx = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
             window.cargarSemanaEnPlanilla(idx);
         }
+        if (typeof window.refrescarSelectorMesesTableroVyMC === 'function') {
+            window.refrescarSelectorMesesTableroVyMC();
+        }
     } else if (pestaña === 'estadisticas' && typeof window.renderizarTablaHistorial === 'function') {
         window.renderizarTablaHistorial(false);
     } else if (pestaña === 'hermanos' && typeof window.renderizarMatrizHermanos === 'function') {
@@ -670,6 +675,75 @@ async function renderizarBloqueSalidasEnAnuncios(contenedor, congId) {
     await mods.renderSalidasFotoEnContenedor(fotoBox, congId);
 }
 
+async function renderizarBloqueVyMCEnAnuncios(contenedor, congId) {
+    if (!contenedor || !congId) return;
+    if (typeof window.renderizarMesesVyMCEnTableroAnuncios !== 'function') return;
+
+    let vymcBox = document.getElementById('bloque-foto-vymc-anuncios');
+    if (!vymcBox) {
+        vymcBox = document.createElement('div');
+        vymcBox.id = 'bloque-foto-vymc-anuncios';
+        vymcBox.className = 'col-span-full bg-white rounded-2xl border border-amber-200 shadow-sm p-5';
+
+        const salidasBox = document.getElementById('bloque-foto-salidas-anuncios');
+        if (salidasBox && salidasBox.parentNode === contenedor) {
+            salidasBox.insertAdjacentElement('afterend', vymcBox);
+        } else {
+            contenedor.prepend(vymcBox);
+        }
+    }
+
+    await window.renderizarMesesVyMCEnTableroAnuncios(vymcBox, congId);
+}
+
+function suscribirRealtimeAnunciosVyMC(congId) {
+    const sb = getSupabaseClient();
+    if (!sb || typeof sb.channel !== 'function' || !congId) return;
+    if (canalRealtimeAnunciosVyMC && String(canalRealtimeAnunciosVyMCCongId) === String(congId)) {
+        return;
+    }
+
+    if (canalRealtimeAnunciosVyMC) {
+        sb.removeChannel(canalRealtimeAnunciosVyMC);
+        canalRealtimeAnunciosVyMC = null;
+        canalRealtimeAnunciosVyMCCongId = null;
+    }
+
+    const refrescarSiEnTablero = async () => {
+        if (pestañaActiva !== 'anuncios') return;
+        const congActual = obtenerCongregacionId();
+        const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+        if (congActual && String(congActual) === String(congId) && contenedor) {
+            await renderizarBloqueVyMCEnAnuncios(contenedor, congActual);
+        }
+    };
+
+    canalRealtimeAnunciosVyMCCongId = congId;
+    canalRealtimeAnunciosVyMC = sb
+        .channel(`tablero-vymc-${congId}`)
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'vymc_tablero_meses',
+                filter: `congregacion_id=eq.${congId}`
+            },
+            refrescarSiEnTablero
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'planillas',
+                filter: `congregacion_id=eq.${congId}`
+            },
+            refrescarSiEnTablero
+        )
+        .subscribe();
+}
+
 window.cargarAnunciosCongregacion = async function () {
     const contenedor = document.getElementById('contenedorCuadritosAnuncios');
     if (!contenedor) return;
@@ -682,6 +756,7 @@ window.cargarAnunciosCongregacion = async function () {
         return;
     }
 
+    suscribirRealtimeAnunciosVyMC(congId);
     contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Cargando anuncios de ${esc(obtenerNombreCongregacion())}...</div>`;
 
     const { data, error } = await sb
@@ -693,6 +768,7 @@ window.cargarAnunciosCongregacion = async function () {
     if (error) {
         contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${esc(error.message)}</div>`;
         await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
+        await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
         return;
     }
 
@@ -772,10 +848,14 @@ window.cargarAnunciosCongregacion = async function () {
             `;
         }).join('');
 
-    contenedor.innerHTML = `<div id="bloque-foto-salidas-anuncios" class="col-span-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5"></div>` + tarjetasHtml;
+    contenedor.innerHTML =
+        `<div id="bloque-foto-salidas-anuncios" class="col-span-full bg-white rounded-2xl border border-blue-200 shadow-sm p-5"></div>` +
+        `<div id="bloque-foto-vymc-anuncios" class="col-span-full bg-white rounded-2xl border border-amber-200 shadow-sm p-5"></div>` +
+        tarjetasHtml;
 
     await Promise.all([
         renderizarBloqueSalidasEnAnuncios(contenedor, congId),
+        renderizarBloqueVyMCEnAnuncios(contenedor, congId),
         renderizarPdfsEnCanvas(anuncios)
     ]);
 };
@@ -982,6 +1062,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const contenedor = document.getElementById('contenedorCuadritosAnuncios');
         if (contenedor && congId) {
             await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
+        }
+    });
+
+    window.addEventListener('vymc-tablero-actualizado', async (e) => {
+        if (pestañaActiva !== 'anuncios') return;
+        const congId = obtenerCongregacionId();
+        const eventoCongId = e?.detail?.congregacionId;
+        if (congId && eventoCongId && String(congId) !== String(eventoCongId)) return;
+        const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+        if (contenedor && congId) {
+            await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
         }
     });
 
