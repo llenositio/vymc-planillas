@@ -1,4 +1,4 @@
-import { state, isSuperadmin, canManageAnnualReviews } from './state.js';
+import { state, isSuperadmin, canManageAnnualReviews } from './terr-state.js';
 import { escapeHtml } from './ui-helpers.js';
 import { renderGeneralAdminHtml, bindGeneralAdminEvents } from './admin-general.js';
 import { renderPolygonMapperHtml, bindPolygonMapperEvents } from './admin-poligonos.js';
