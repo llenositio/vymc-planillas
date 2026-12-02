@@ -81,10 +81,16 @@ window.cargarHistorialDesdeSupabase = async function() {
 window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null) {
     const mapa = {};
 
-    const registrar = (nombreRaw, rol, ordenTiempo, etiquetaMes) => {
-        if (!nombreRaw || typeof nombreRaw !== 'string') return;
+    const limpiarNombreHist = (nombreRaw) => {
+        if (!nombreRaw || typeof nombreRaw !== 'string') return '';
         const nombreLimpio = nombreRaw.split('(')[0].trim();
-        if (!nombreLimpio || nombreLimpio.startsWith('--')) return;
+        if (!nombreLimpio || nombreLimpio.startsWith('--')) return '';
+        return nombreLimpio;
+    };
+
+    const registrar = (nombreRaw, rol, ordenTiempo, etiquetaMes) => {
+        const nombreLimpio = limpiarNombreHist(nombreRaw);
+        if (!nombreLimpio) return;
 
         const key = nombreLimpio.toLowerCase();
         if (!mapa[key]) mapa[key] = {};
@@ -123,8 +129,14 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
             if (!sem || sem.tipoSemana === 'asamblea' || sem.tipoSemana === 'conmemoracion') return;
             ordenGlobal++;
 
+            const nomPresi = limpiarNombreHist(sem.presidencia).toLowerCase();
+            const nomRepaso = limpiarNombreHist(sem.repaso).toLowerCase();
+
             if (sem.presidencia) {
                 registrar(sem.presidencia, 'presi', ordenGlobal, mesLabel);
+            }
+            if (sem.repaso && (!nomPresi || nomRepaso !== nomPresi)) {
+                registrar(sem.repaso, 'presi', ordenGlobal, mesLabel);
             }
 
             if (sem.oracionIni) registrar(sem.oracionIni, 'oraciones', ordenGlobal, mesLabel);
