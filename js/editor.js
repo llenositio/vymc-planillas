@@ -12,6 +12,218 @@ function escaparAtributoHTML(valor) {
         .replace(/>/g, '&gt;');
 }
 
+/* SELECTOR DE MESES PUBLICADOS EN TABLERO (NOMBRE Y AÑO EXPLÍCITOS) */
+let mesesDisponiblesTableroVyMC = [];
+let popoverMesesTableroAbierto = false;
+
+function obtenerCandidatosMesesTablero() {
+    const candidatos = new Set();
+
+    const mesActualInput = (document.getElementById('inputNombreMes')?.value || '').trim().toUpperCase();
+    const mesActualGlobal = String(window.nombreMesGlobal || '').trim().toUpperCase();
+    if (mesActualInput && mesActualInput !== 'ACTUAL') candidatos.add(mesActualInput);
+    if (mesActualGlobal && mesActualGlobal !== 'ACTUAL') candidatos.add(mesActualGlobal);
+
+    (mesesDisponiblesTableroVyMC || []).forEach((m) => {
+        const lim = String(m || '').trim().toUpperCase();
+        if (lim) candidatos.add(lim);
+    });
+
+    (window.historialAsignaciones || []).forEach((p) => {
+        const lim = String(p?.mes_ano || '').trim().toUpperCase();
+        if (lim) candidatos.add(lim);
+    });
+
+    (window.mesesPublicadosTableroVyMC || []).forEach((m) => {
+        const lim = String(m || '').trim().toUpperCase();
+        if (lim) candidatos.add(lim);
+    });
+
+    return Array.from(candidatos).sort((a, b) => {
+        const numA = typeof window.parsearMesAnoANumero === 'function' ? (window.parsearMesAnoANumero(a) || 0) : 0;
+        const numB = typeof window.parsearMesAnoANumero === 'function' ? (window.parsearMesAnoANumero(b) || 0) : 0;
+        if (numA && numB && numA !== numB) return numA - numB;
+        return a.localeCompare(b, 'es');
+    });
+}
+
+async function cargarMesesDisponiblesDesdePlanillas() {
+    const congId = window.congregacionIdActual || window.congregacionActual?.id;
+    const sb = window.db || window.supabaseClient;
+    if (!congId || !sb) return [];
+
+    const { data, error } = await sb
+        .from('planillas')
+        .select('mes_ano')
+        .eq('congregacion_id', congId);
+
+    if (!error && Array.isArray(data)) {
+        mesesDisponiblesTableroVyMC = data
+            .map((r) => String(r.mes_ano || '').trim().toUpperCase())
+            .filter(Boolean);
+    }
+    return obtenerCandidatosMesesTablero();
+}
+
+function asegurarContenedorSelectorMesesTablero() {
+    let wrap = document.getElementById('vymc-tablero-meses-control');
+    if (wrap) return wrap;
+
+    const inputMes = document.getElementById('inputNombreMes');
+    const btnGuardar = document.querySelector("button[onclick*='guardarMesManual']");
+    const ancla = inputMes?.closest('.flex, .grid, div') || btnGuardar?.parentElement;
+    if (!ancla || !ancla.parentElement) return null;
+
+    wrap = document.createElement('div');
+    wrap.id = 'vymc-tablero-meses-control';
+    wrap.className = 'relative inline-block text-left';
+
+    const filaPadre = ancla.parentElement;
+    filaPadre.appendChild(wrap);
+    return wrap;
+}
+
+window.refrescarSelectorMesesTableroVyMC = async function() {
+    const wrap = asegurarContenedorSelectorMesesTablero();
+    if (!wrap) return;
+
+    const puedeEditar = puedeEditarPlanillaVyMC();
+    if (!puedeEditar) {
+        popoverMesesTableroAbierto = false;
+        wrap.innerHTML = '';
+        return;
+    }
+
+    const seleccionados = Array.isArray(window.mesesPublicadosTableroVyMC)
+        ? window.mesesPublicadosTableroVyMC.map((m) => String(m || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+
+    const disponibles = await cargarMesesDisponiblesDesdePlanillas();
+
+    const resumenBoton = seleccionados.length > 0
+        ? `Tablero: ${seleccionados.join(' · ')}`
+        : 'Tablero: Ningún mes';
+
+    const popoverHtml = popoverMesesTableroAbierto
+        ? `
+            <div id="vymc-tablero-meses-popover"
+                class="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white border border-slate-300 rounded-2xl shadow-xl p-3.5 z-40 space-y-2.5">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span class="text-xs font-black text-slate-900 uppercase tracking-wide">
+                        Meses en Tablero de Anuncios
+                    </span>
+                    <button type="button" id="btn-cerrar-popover-meses"
+                        class="text-slate-400 hover:text-slate-700 text-xs font-bold px-1.5 py-0.5">
+                        ✕
+                    </button>
+                </div>
+                <p class="text-[11px] text-slate-500 leading-snug">
+                    Marcá el mes y año exacto que querés mostrar en el Tablero:
+                </p>
+                <div id="vymc-lista-checks-meses" class="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                    ${
+                        disponibles.length > 0
+                            ? disponibles.map((mesLabel) => {
+                                const checked = seleccionados.includes(mesLabel) ? 'checked' : '';
+                                return `
+                                    <label class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-amber-50/60 cursor-pointer text-xs font-bold text-slate-800">
+                                        <input type="checkbox" value="${escaparAtributoHTML(mesLabel)}" ${checked}
+                                            class="chk-mes-tablero w-4 h-4 rounded text-amber-600 cursor-pointer" />
+                                        <span class="truncate">${escaparAtributoHTML(mesLabel)}</span>
+                                    </label>
+                                `;
+                            }).join('')
+                            : `<div class="text-xs text-slate-500 py-3 text-center">
+                                Guardá o escribí un mes/año (ej. <b>DICIEMBRE 2026</b>) para seleccionarlo.
+                               </div>`
+                    }
+                </div>
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <button type="button" id="btn-limpiar-meses-tablero"
+                        class="text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2 py-1">
+                        Quitar todos
+                    </button>
+                    <button type="button" id="btn-aplicar-meses-tablero"
+                        class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-xs transition">
+                        Guardar en Tablero
+                    </button>
+                </div>
+            </div>
+        `
+        : '';
+
+    wrap.innerHTML = `
+        <button type="button" id="btn-toggle-meses-tablero"
+            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold border transition shadow-xs cursor-pointer ${
+                seleccionados.length > 0
+                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+            }"
+            title="Elegir qué meses (mes y año) se muestran en el Tablero de Anuncios">
+            <i class="fa-solid fa-bullhorn text-amber-600"></i>
+            <span class="max-w-[260px] truncate">${escaparAtributoHTML(resumenBoton)}</span>
+            <i class="fa-solid fa-chevron-down text-[10px] opacity-75"></i>
+        </button>
+        ${popoverHtml}
+    `;
+
+    document.getElementById('btn-toggle-meses-tablero')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        popoverMesesTableroAbierto = !popoverMesesTableroAbierto;
+        window.refrescarSelectorMesesTableroVyMC();
+    });
+
+    document.getElementById('btn-cerrar-popover-meses')?.addEventListener('click', () => {
+        popoverMesesTableroAbierto = false;
+        window.refrescarSelectorMesesTableroVyMC();
+    });
+
+    document.getElementById('btn-limpiar-meses-tablero')?.addEventListener('click', () => {
+        wrap.querySelectorAll('.chk-mes-tablero').forEach((chk) => {
+            chk.checked = false;
+        });
+    });
+
+    document.getElementById('btn-aplicar-meses-tablero')?.addEventListener('click', async () => {
+        const elegidos = Array.from(wrap.querySelectorAll('.chk-mes-tablero:checked'))
+            .map((chk) => String(chk.value || '').trim().toUpperCase())
+            .filter(Boolean);
+
+        const btnAplicar = document.getElementById('btn-aplicar-meses-tablero');
+        if (btnAplicar) {
+            btnAplicar.disabled = true;
+            btnAplicar.textContent = 'Guardando...';
+        }
+
+        const ok = typeof window.guardarMesesPublicadosTableroVyMC === 'function'
+            ? await window.guardarMesesPublicadosTableroVyMC(elegidos)
+            : false;
+
+        if (ok) {
+            popoverMesesTableroAbierto = false;
+            await window.refrescarSelectorMesesTableroVyMC();
+        } else if (btnAplicar) {
+            btnAplicar.disabled = false;
+            btnAplicar.textContent = 'Guardar en Tablero';
+        }
+    });
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(() => {
+        window.refrescarSelectorMesesTableroVyMC();
+    }, 300);
+
+    document.addEventListener('click', (e) => {
+        if (!popoverMesesTableroAbierto) return;
+        const wrap = document.getElementById('vymc-tablero-meses-control');
+        if (wrap && !wrap.contains(e.target)) {
+            popoverMesesTableroAbierto = false;
+            window.refrescarSelectorMesesTableroVyMC();
+        }
+    });
+});
+
 /* RENDERIZADO DE PLANILLA SEMANAL */
 window.renderizarSelectorSemanas = function() {
     const contenedor = document.getElementById('selectorSemanas');
