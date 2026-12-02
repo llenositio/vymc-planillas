@@ -95,9 +95,9 @@ async function cargarModulosTerritorios() {
             loadSchedulesAndPoints: salMod.loadSchedulesAndPoints,
             renderSalidasView: salMod.renderSalidasView,
             loadTerrStatistics: estMod.loadStatistics,
-            renderTerrEstadisticasView: estMod.renderEstadisticasView,
+            renderTerrEstadisticasView: estMod.renderTerrEstadisticasView,
             loadTerrAdminData: admMod.loadAdminData,
-            renderTerrAdminView: admMod.renderAdminView,
+            renderTerrAdminView: admMod.renderTerrAdminView,
             loadAnnualReviewData: revMod.loadAnnualReviewData,
             terrToast: uiMod.showToast,
             terrEscapeHtml: uiMod.escapeHtml
@@ -370,9 +370,10 @@ function actualizarSubnavegacion() {
         }
     });
 
+    const nombreCongre = obtenerNombreCongregacion();
     const tituloHeader = document.getElementById('tituloHeaderModulo');
     const titulos = {
-        hub: 'Portal de Inicio',
+        hub: `web de la congre ${nombreCongre}`,
         vymc: 'Gestor VyMC',
         av: 'Acomodadores y Audio / Video',
         territorios: 'Territorios y Salidas',
@@ -380,7 +381,7 @@ function actualizarSubnavegacion() {
         usuarios: 'Usuarios y Congregaciones'
     };
     if (tituloHeader) {
-        tituloHeader.textContent = titulos[moduloActivo] || 'Portal Congregacional';
+        tituloHeader.textContent = titulos[moduloActivo] || `web de la congre ${nombreCongre}`;
     }
 
     if (moduloActivo === 'territorios') {
