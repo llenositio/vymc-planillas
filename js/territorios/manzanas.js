@@ -271,9 +271,9 @@ export function renderManzanasView(container, options = {}) {
   container.innerHTML = `
     <div class="space-y-4 pb-24">
       <div class="bg-white p-3 sm:p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2.5">
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <select id="filter-subterritory"
-            class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white">
+            class="flex-1 min-w-[180px] px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white">
             <option value="ALL">Todos los territorios (${state.subterritories.length})</option>
             ${state.subterritories
               .map(
@@ -284,6 +284,12 @@ export function renderManzanasView(container, options = {}) {
               )
               .join('')}
           </select>
+
+          <button type="button" id="btn-center-location"
+            class="bg-sky-600 hover:bg-sky-500 active:scale-95 text-white font-bold px-3 py-2.5 rounded-xl text-xs shadow-sm transition shrink-0"
+            title="Centrar el mapa en tu ubicación actual">
+            📍 Centrar
+          </button>
 
           <button type="button" id="btn-toggle-map-size"
             class="bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 font-bold px-3 py-2.5 rounded-xl text-xs border border-slate-300 transition shrink-0"
@@ -389,6 +395,28 @@ export function renderManzanasView(container, options = {}) {
     selectedSubterritoryId = e.target.value;
     shouldFitBoundsNextRender = true;
     renderManzanasView(container, { skipFetch: true });
+  };
+
+  document.getElementById('btn-center-location').onclick = () => {
+    const centrarEn = (loc) => {
+      if (!leafletMap || !loc) return;
+      shouldFitBoundsNextRender = false;
+      savedMapCenter = { lat: loc.lat, lng: loc.lng };
+      savedMapZoom = Math.max(leafletMap.getZoom() || 16, 17);
+      leafletMap.setView([loc.lat, loc.lng], savedMapZoom, { animate: true });
+      updateLiveUserMarker(loc);
+    };
+
+    if (state.userLocation) {
+      centrarEn(state.userLocation);
+      requestOnDemandGps({ silent: true, onSuccess: centrarEn });
+    } else {
+      showToast('Buscando tu ubicación GPS...', 'info');
+      requestOnDemandGps({
+        silent: false,
+        onSuccess: centrarEn
+      });
+    }
   };
 
   document.getElementById('btn-toggle-map-size').onclick = () => {
