@@ -1,4 +1,4 @@
-import { state, isAdmin, isMensajeroTerritorios } from './state.js';
+import { state, isAdmin, isMensajeroTerritorios } from './terr-state.js';
 import { showToast, escapeHtml } from './ui-helpers.js';
 
 let showScheduleModal = false;
