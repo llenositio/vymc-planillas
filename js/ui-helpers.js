@@ -68,24 +68,38 @@ window.crearSelectHTML = function(id, cat, valorActual = "", placeholder = "ELEG
 
     const conteoActivo = {};
     if (Array.isArray(window.programaMes)) {
+        const sumar = (nombreRaw, cantidad = 1) => {
+            const nomLimpio = window.fNom(nombreRaw);
+            if (nomLimpio) {
+                conteoActivo[nomLimpio] = (conteoActivo[nomLimpio] || 0) + cantidad;
+            }
+        };
+
         window.programaMes.forEach(sem => {
             if (!sem) return;
-            const personas = [
-                sem.presidencia, sem.oracionIni, sem.repaso, sem.oracionFin,
+
+            // Presidencia y Repaso cuentan como 1 sola asignación si es la misma persona en la semana
+            const nomPresi = window.fNom(sem.presidencia);
+            const nomRepaso = window.fNom(sem.repaso);
+            if (nomPresi && nomRepaso && nomPresi === nomRepaso) {
+                sumar(nomPresi, 1);
+            } else {
+                sumar(sem.presidencia, 1);
+                sumar(sem.repaso, 1);
+            }
+
+            // La oración final (y el resto de asignaciones) cuentan aparte
+            const otrasPersonas = [
+                sem.oracionIni, sem.oracionFin,
                 sem.domPresi, sem.domLector, sem.asigViajanteEntreSemana,
                 sem.asigViajanteDiscPub, sem.asigViajanteDiscFin, sem.asigConductorAtalaya,
                 sem.asigOracionDomFin
             ];
             (sem.partes || []).forEach(p => {
                 if (!p) return;
-                personas.push(p.asig, p.asigAyudante, p.asigB, p.asigBAyudante, p.asigC, p.asigCAyudante);
+                otrasPersonas.push(p.asig, p.asigAyudante, p.asigB, p.asigBAyudante, p.asigC, p.asigCAyudante);
             });
-            personas.forEach(p => {
-                const nomLimpio = window.fNom(p);
-                if (nomLimpio) {
-                    conteoActivo[nomLimpio] = (conteoActivo[nomLimpio] || 0) + 1;
-                }
-            });
+            otrasPersonas.forEach(p => sumar(p, 1));
         });
     }
 
