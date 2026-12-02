@@ -59,3 +59,8 @@ export function isMensajeroTerritorios() {
   const r = state.profile?.role;
   return r === 'mensajero_territorios' && state.profile?.status === 'approved';
 }
+
+export function isPublicadorTerritorios() {
+  const r = state.profile?.role;
+  return r === 'publicador' && state.profile?.status === 'approved';
+}
