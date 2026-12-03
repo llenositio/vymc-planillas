@@ -782,7 +782,88 @@ export function checkDnvProximityAlert(lat, lng) {
   }
 }
 
+function getAvailableStreetsForDnv() {
+  const targetBlockIds =
+    selectedSubterritoryId !== 'ALL'
+      ? new Set(
+          (state.blocks || [])
+            .filter((b) => b.subterritory_id === selectedSubterritoryId)
+            .map((b) => b.id)
+        )
+      : null;
+
+  const facesInSub = targetBlockIds
+    ? (state.blockFaces || []).filter((f) => targetBlockIds.has(f.block_id))
+    : state.blockFaces || [];
+
+  const sourceFaces = facesInSub.length > 0 ? facesInSub : state.blockFaces || [];
+
+  const uniqueMap = new Map();
+  for (const face of sourceFaces) {
+    const clean = String(face.street_name || '').trim();
+    if (!clean) continue;
+    const key = clean
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (!uniqueMap.has(key)) {
+      uniqueMap.set(key, clean);
+    }
+  }
+
+  return Array.from(uniqueMap.values()).sort((a, b) =>
+    a.localeCompare(b, 'es', { sensitivity: 'base' })
+  );
+}
+
+async function geocodeDnvAddress(street, streetNumber) {
+  const cleanStreet = String(street || '').trim();
+  const cleanNumber = String(streetNumber || '').trim();
+  if (!cleanStreet || !cleanNumber) return null;
+
+  const city = String(
+    state.settings?.city || state.settings?.ciudad || state.congregation?.city || ''
+  ).trim();
+  const country = String(
+    state.settings?.country || state.settings?.pais || state.congregation?.country || 'Argentina'
+  ).trim();
+
+  const queries = [
+    [cleanStreet, cleanNumber, city, country].filter(Boolean).join(', '),
+    [`${cleanStreet} ${cleanNumber}`, city, country].filter(Boolean).join(', '),
+    [`${cleanStreet} ${cleanNumber}`, country].filter(Boolean).join(', ')
+  ];
+
+  const uniqueQueries = [...new Set(queries)];
+
+  for (const q of uniqueQueries) {
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json'
+        }
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const lat = Number(data[0].lat);
+        const lng = Number(data[0].lon);
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          return { lat, lng };
+        }
+      }
+    } catch (err) {
+      console.error('Error al geocodificar dirección de No Visitar:', err);
+    }
+  }
+
+  return null;
+}
+
 function renderDnvModalHtml() {
+  const streets = getAvailableStreetsForDnv();
+
   return `
     <div class="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
       <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl space-y-4">
@@ -794,8 +875,13 @@ function renderDnvModalHtml() {
         <form id="dnv-house-form" class="space-y-3">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Calle</label>
-            <input type="text" id="dnv-street" required placeholder="Ej: San Martín"
-              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+            <select id="dnv-street" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold">
+              <option value="">-- Seleccionar calle --</option>
+              ${streets
+                .map((st) => `<option value="${escapeHtml(st)}">${escapeHtml(st)}</option>`)
+                .join('')}
+            </select>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Número de puerta</label>
@@ -809,7 +895,7 @@ function renderDnvModalHtml() {
           </div>
           <button type="submit" id="btn-save-dnv"
             class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-xl text-sm shadow">
-            Guardar con mi ubicación GPS actual
+            Guardar ubicación de la dirección
           </button>
         </form>
       </div>
@@ -823,52 +909,66 @@ function bindDnvModalEvents(container) {
     renderManzanasView(container, { skipFetch: true });
   };
 
-  document.getElementById('dnv-house-form').onsubmit = (e) => {
+  document.getElementById('dnv-house-form').onsubmit = async (e) => {
     e.preventDefault();
     const supabase = getSb();
     if (!supabase) return;
-    const street = document.getElementById('dnv-street').value.trim();
-    const streetNumber = document.getElementById('dnv-number').value.trim();
-    const notes = document.getElementById('dnv-notes').value.trim();
+
+    const street = document.getElementById('dnv-street')?.value.trim() || '';
+    const streetNumber = document.getElementById('dnv-number')?.value.trim() || '';
+    const notes = document.getElementById('dnv-notes')?.value.trim() || '';
     const btn = document.getElementById('btn-save-dnv');
 
-    btn.disabled = true;
-    btn.textContent = 'Obteniendo GPS...';
+    if (!street || !streetNumber) {
+      showToast('Seleccioná una calle y completá el número de puerta', 'error');
+      return;
+    }
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { data, error } = await supabase
-          .from('terr_do_not_visit_houses')
-          .insert({
-            congregation_id: state.congregation.id,
-            street,
-            street_number: streetNumber,
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            notes,
-            created_by: state.profile.id
-          })
-          .select()
-          .single();
+    const originalBtnText = 'Guardar ubicación de la dirección';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Buscando ubicación de la dirección...';
+    }
 
-        if (error) {
-          showToast('Error al guardar: ' + error.message, 'error');
-          btn.disabled = false;
-          btn.textContent = 'Guardar con mi ubicación GPS actual';
-          return;
-        }
-
-        state.dnvHouses.push(data);
-        showDnvModal = false;
-        showToast('Casa No Visitar guardada en el mapa', 'success');
-        renderManzanasView(container, { skipFetch: true });
-      },
-      () => {
-        showToast('Activá el GPS para marcar la casa exacta', 'error');
+    const coords = await geocodeDnvAddress(street, streetNumber);
+    if (!coords) {
+      showToast(
+        'No se pudo ubicar esa dirección en el mapa. Verificá la calle y la altura.',
+        'error'
+      );
+      if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Guardar con mi ubicación GPS actual';
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+        btn.textContent = originalBtnText;
+      }
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('terr_do_not_visit_houses')
+      .insert({
+        congregation_id: state.congregation.id,
+        street,
+        street_number: streetNumber,
+        lat: coords.lat,
+        lng: coords.lng,
+        notes,
+        created_by: state.profile.id
+      })
+      .select()
+      .single();
+
+    if (error) {
+      showToast('Error al guardar: ' + error.message, 'error');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = originalBtnText;
+      }
+      return;
+    }
+
+    state.dnvHouses.push(data);
+    showDnvModal = false;
+    showToast('Casa No Visitar guardada en la ubicación de la dirección', 'success');
+    renderManzanasView(container, { skipFetch: true });
   };
 }
