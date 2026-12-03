@@ -562,6 +562,12 @@ window.cargarSemanaEnPlanilla = function(idx) {
             if (esEstudioBiblico) catSelect = 'eb';
         }
 
+        const esLecturaBibliaSalas = (
+            parte.seccion === 'tesoros' &&
+            numSalas > 1 &&
+            (tituloParte.trim().startsWith('3.') || tituloParte.toLowerCase().includes('lectura'))
+        );
+
         const llevaAyudante = (parte.seccion === 'maestros' && !tituloParte.toLowerCase().includes('discurso'));
 
         let celdasAsignacionHTML = '';
@@ -583,6 +589,44 @@ window.cargarSemanaEnPlanilla = function(idx) {
                     </div>
                 </td>
             `;
+        } else if (esLecturaBibliaSalas) {
+            if (numSalas === 2) {
+                celdasAsignacionHTML = `
+                    <td colspan="4" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs border-r border-slate-300">
+                        <div class="flex items-center justify-center gap-1">
+                            ${crearSelectHTML(`sel-parte-${pIdx}`, catSelect, parte.asig, 'Lector A')}
+                            ${crearBotonWhatsAppHTML(parte.asig, '', parte.tit, 'Sala Principal')}
+                        </div>
+                    </td>
+                    <td colspan="3" class="font-black uppercase text-amber-950 bg-amber-100/50 text-center text-xs">
+                        <div class="flex items-center justify-center gap-1">
+                            ${crearSelectHTML(`sel-parteB-${pIdx}`, catSelect, parte.asigB, 'Lector B')}
+                            ${crearBotonWhatsAppHTML(parte.asigB, '', parte.tit, 'Sala Auxiliar B')}
+                        </div>
+                    </td>
+                `;
+            } else {
+                celdasAsignacionHTML = `
+                    <td colspan="3" class="font-black uppercase text-amber-950 bg-amber-50/50 text-center text-xs border-r border-slate-300">
+                        <div class="flex items-center justify-center gap-1">
+                            ${crearSelectHTML(`sel-parte-${pIdx}`, catSelect, parte.asig, 'Lec. A')}
+                            ${crearBotonWhatsAppHTML(parte.asig, '', parte.tit, 'Sala Principal')}
+                        </div>
+                    </td>
+                    <td colspan="2" class="font-black uppercase text-amber-950 bg-amber-100/50 text-center text-xs border-r border-slate-300">
+                        <div class="flex items-center justify-center gap-1">
+                            ${crearSelectHTML(`sel-parteB-${pIdx}`, catSelect, parte.asigB, 'Lec. B')}
+                            ${crearBotonWhatsAppHTML(parte.asigB, '', parte.tit, 'Sala Auxiliar B')}
+                        </div>
+                    </td>
+                    <td colspan="2" class="font-black uppercase text-amber-950 bg-amber-200/50 text-center text-xs">
+                        <div class="flex items-center justify-center gap-1">
+                            ${crearSelectHTML(`sel-parteC-${pIdx}`, catSelect, parte.asigC, 'Lec. C')}
+                            ${crearBotonWhatsAppHTML(parte.asigC, '', parte.tit, 'Sala Auxiliar C')}
+                        </div>
+                    </td>
+                `;
+            }
         } else if (parte.seccion === 'maestros' && numSalas > 1) {
             if (numSalas === 2) {
                 celdasAsignacionHTML = `
