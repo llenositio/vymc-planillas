@@ -2,11 +2,13 @@
  * Módulo de Historial, Estadísticas Acumuladas y Matriz de Hermanos
  * - Estadísticas y antigüedad por rol en tiempo real (incluyendo planilla activa).
  * - Antigüedad por tema/rol específico dentro del período filtrado (Desde / Hasta).
+ * - Control de parejas (1 a 5 grados) en ambos sentidos por parte y sala.
  * - Orden por rotación/antigüedad en el rol, menor cantidad en el rol y orden alfabético.
  */
 
 window.historialAsignaciones = window.historialAsignaciones || [];
 window.historialPorHermanoRol = window.historialPorHermanoRol || {};
+window.parejasPorHermano = window.parejasPorHermano || {};
 
 function parsearDatosPlanillaSeguro(datosRaw) {
     if (!datosRaw) return [];
@@ -116,10 +118,13 @@ function obtenerPlanillasCombinadasTiempoReal() {
 
 /**
  * Procesa las planillas (en tiempo real, opcionalmente filtradas por rango YYYYMM)
- * y construye un mapa exacto por hermano y rol/tema específico
+ * y construye:
+ * 1. Mapa exacto por hermano y rol/tema específico
+ * 2. Mapa simétrico de parejas (titular/estudiante <-> ayudante por sala)
  */
 window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null) {
     const mapa = {};
+    const parejasMapa = {};
 
     const limpiarNombreHist = (nombreRaw) => {
         if (!nombreRaw || typeof nombreRaw !== 'string') return '';
@@ -145,6 +150,18 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
             mapa[key][rol].lastOrder = ordenTiempo;
             mapa[key][rol].lastMes = etiquetaMes;
         }
+    };
+
+    const registrarPareja = (nombreA, nombreB) => {
+        const limA = limpiarNombreHist(nombreA).toLowerCase();
+        const limB = limpiarNombreHist(nombreB).toLowerCase();
+        if (!limA || !limB || limA === limB) return;
+
+        if (!parejasMapa[limA]) parejasMapa[limA] = {};
+        if (!parejasMapa[limB]) parejasMapa[limB] = {};
+
+        parejasMapa[limA][limB] = (parejasMapa[limA][limB] || 0) + 1;
+        parejasMapa[limB][limA] = (parejasMapa[limB][limA] || 0) + 1;
     };
 
     let ordenGlobal = 0;
@@ -224,6 +241,11 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
                             registrar(nom, 'smm', ordenGlobal, mesLabel);
                         }
                     });
+
+                    // Parejas por sala en partes de dos asignados
+                    registrarPareja(p.asig, p.asigAyudante);
+                    registrarPareja(p.asigB, p.asigBAyudante);
+                    registrarPareja(p.asigC, p.asigCAyudante);
                 } else if (p.seccion === 'vida') {
                     if (textoCompleto.includes('estudio bíblico') || textoCompleto.includes('estudio biblico')) {
                         if (p.asig) registrar(p.asig, 'estudioBiblico', ordenGlobal, mesLabel);
@@ -249,10 +271,23 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
     });
 
     window.historialPorHermanoRol = mapa;
+    window.parejasPorHermano = parejasMapa;
 };
 
 /**
- * Recalcula en tiempo real el mapa de roles/estadísticas según el rango activo
+ * Devuelve cuántas veces hicieron pareja dos hermanos dentro del período activo
+ */
+window.obtenerVecesPareja = function(nombreA, nombreB) {
+    const kA = String(nombreA || '').split('(')[0].trim().toLowerCase();
+    const kB = String(nombreB || '').split('(')[0].trim().toLowerCase();
+    if (!kA || !kB || kA === kB) return 0;
+
+    const mapaParejas = window.parejasPorHermano || {};
+    return (mapaParejas[kA] && mapaParejas[kA][kB]) ? mapaParejas[kA][kB] : 0;
+};
+
+/**
+ * Recalcula en tiempo real el mapa de roles/parejas/estadísticas según el rango activo
  * (y refresca la tabla de estadísticas si está visible en pantalla)
  */
 window.recalcularHistorialEnTiempoReal = function(refrescarTablaSiVisible = true) {
