@@ -158,7 +158,9 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
                     } else if ((p.tit && p.tit.trim().startsWith('2.')) || textoCompleto.includes('perlas escondidas')) {
                         if (p.asig) registrar(p.asig, 'perlas', ordenGlobal, mesLabel);
                     } else if ((p.tit && p.tit.trim().startsWith('3.')) || textoCompleto.includes('lectura de la biblia')) {
-                        if (p.asig) registrar(p.asig, 'lectura', ordenGlobal, mesLabel);
+                        [p.asig, p.asigB, p.asigC].forEach(nom => {
+                            if (nom) registrar(nom, 'lectura', ordenGlobal, mesLabel);
+                        });
                     }
                 } else if (p.seccion === 'maestros') {
                     [p.asig, p.asigB, p.asigC].forEach(nom => {
