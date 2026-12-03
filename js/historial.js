@@ -1,7 +1,8 @@
 /**
  * Módulo de Historial, Estadísticas Acumuladas y Matriz de Hermanos
- * Incluye algoritmo de sugerencia por rotación y antigüedad en cada rol,
- * filtro por rango de fechas (Desde / Hasta) y feedback visual al actualizar.
+ * - Estadísticas y antigüedad por rol en tiempo real (incluyendo planilla activa).
+ * - Antigüedad por tema/rol específico dentro del período filtrado (Desde / Hasta).
+ * - Orden por rotación/antigüedad en el rol, menor cantidad en el rol y orden alfabético.
  */
 
 window.historialAsignaciones = window.historialAsignaciones || [];
@@ -75,8 +76,47 @@ window.cargarHistorialDesdeSupabase = async function() {
 };
 
 /**
- * Procesa las planillas históricas (opcionalmente filtradas por rango YYYYMM)
- * y construye un mapa exacto por hermano y rol
+ * Combina las planillas históricas con la planilla activa en memoria para cálculos en tiempo real
+ */
+function obtenerPlanillasCombinadasTiempoReal() {
+    const base = Array.isArray(window.historialAsignaciones) ? [...window.historialAsignaciones] : [];
+    const mesActivoRaw = (
+        document.getElementById('inputNombreMes')?.value ||
+        window.nombreMesGlobal ||
+        ''
+    ).trim().toUpperCase();
+
+    const tienePlanillaActiva = Array.isArray(window.programaMes) && window.programaMes.length > 0;
+    if (!tienePlanillaActiva) return base;
+
+    const etiquetaActiva = mesActivoRaw || 'MES ACTUAL';
+    const copiaActiva = {
+        mes_ano: etiquetaActiva,
+        datos: window.programaMes,
+        _esActiva: true
+    };
+
+    if (!mesActivoRaw) {
+        base.push(copiaActiva);
+        return base;
+    }
+
+    const idxExistente = base.findIndex(
+        (p) => String(p?.mes_ano || '').trim().toUpperCase() === mesActivoRaw
+    );
+
+    if (idxExistente !== -1) {
+        base[idxExistente] = copiaActiva;
+    } else {
+        base.push(copiaActiva);
+    }
+
+    return base;
+}
+
+/**
+ * Procesa las planillas (en tiempo real, opcionalmente filtradas por rango YYYYMM)
+ * y construye un mapa exacto por hermano y rol/tema específico
  */
 window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null) {
     const mapa = {};
@@ -84,7 +124,9 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
     const limpiarNombreHist = (nombreRaw) => {
         if (!nombreRaw || typeof nombreRaw !== 'string') return '';
         const nombreLimpio = nombreRaw.split('(')[0].trim();
-        if (!nombreLimpio || nombreLimpio.startsWith('--')) return '';
+        if (!nombreLimpio || nombreLimpio.startsWith('--') || nombreLimpio.includes('ELEGIR') || nombreLimpio.includes('ASIGNAR')) {
+            return '';
+        }
         return nombreLimpio;
     };
 
@@ -107,18 +149,25 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
 
     let ordenGlobal = 0;
 
-    const planillasOrdenadas = [...(window.historialAsignaciones || [])].sort((a, b) => {
+    const planillasOrdenadas = obtenerPlanillasCombinadasTiempoReal().sort((a, b) => {
         const numA = window.parsearMesAnoANumero(a.mes_ano) || 0;
         const numB = window.parsearMesAnoANumero(b.mes_ano) || 0;
-        return numA - numB;
+        if (numA !== numB) return numA - numB;
+        if (a._esActiva && !b._esActiva) return 1;
+        if (!a._esActiva && b._esActiva) return -1;
+        return 0;
     });
 
     planillasOrdenadas.forEach(planilla => {
         const mesLabel = planilla.mes_ano || 'SIN MES';
         const mesNum = window.parsearMesAnoANumero(mesLabel);
 
-        if (desdeNum !== null && (mesNum === null || mesNum < desdeNum)) return;
-        if (hastaNum !== null && (mesNum === null || mesNum > hastaNum)) return;
+        const hayFiltroRango = (desdeNum !== null || hastaNum !== null);
+        if (hayFiltroRango) {
+            if (mesNum === null) return;
+            if (desdeNum !== null && mesNum < desdeNum) return;
+            if (hastaNum !== null && mesNum > hastaNum) return;
+        }
 
         const rawDatos = parsearDatosPlanillaSeguro(planilla.datos);
         const semanas = Array.isArray(rawDatos) ? rawDatos : (rawDatos.semanas || rawDatos.programa || []);
@@ -203,7 +252,26 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
 };
 
 /**
- * Ordena una lista de hermanos aptos para un rol específico priorizando:
+ * Recalcula en tiempo real el mapa de roles/estadísticas según el rango activo
+ * (y refresca la tabla de estadísticas si está visible en pantalla)
+ */
+window.recalcularHistorialEnTiempoReal = function(refrescarTablaSiVisible = true) {
+    const { desdeNum, hastaNum } = typeof window.obtenerRangoEstadisticasSeleccionado === 'function'
+        ? window.obtenerRangoEstadisticasSeleccionado()
+        : { desdeNum: null, hastaNum: null };
+
+    window.procesarHistorialAsignaciones(desdeNum, hastaNum);
+
+    if (refrescarTablaSiVisible) {
+        const contenedor = document.getElementById('contenedorTablaHistorial');
+        if (contenedor && contenedor.offsetParent !== null) {
+            window.renderizarTablaHistorial(false);
+        }
+    }
+};
+
+/**
+ * Ordena una lista de hermanos aptos para un rol/tema específico priorizando:
  * 1. Quienes nunca han tenido ese rol o lo tuvieron hace más tiempo (menor lastOrder)
  * 2. Menor cantidad de veces realizadas en ese rol
  * 3. Orden alfabético
@@ -237,7 +305,7 @@ window.obtenerSugeridosPorRol = function(rol, listaAptos) {
         if (infoA.count !== infoB.count) {
             return infoA.count - infoB.count;
         }
-        return (a.nombre || '').localeCompare(b.nombre || '');
+        return (a.nombre || '').localeCompare(b.nombre || '', 'es');
     });
 };
 
@@ -285,6 +353,8 @@ window.buscarYCargarPlanillaHistorial = async function() {
     if (typeof window.actualizarTextoTituloMes === 'function') {
         window.actualizarTextoTituloMes(window.nombreMesGlobal);
     }
+
+    window.recalcularHistorialEnTiempoReal(false);
 
     if (typeof window.cambiarPestaña === 'function') {
         window.cambiarPestaña('planilla');
@@ -376,6 +446,9 @@ window.obtenerRangoEstadisticasSeleccionado = function() {
 
 window.aplicarFiltroRangoEstadisticas = function() {
     window.renderizarTablaHistorial(false);
+    if (typeof window.cargarSemanaEnPlanilla === 'function' && typeof window.semanaActivaIdx === 'number') {
+        window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    }
 };
 
 window.limpiarFiltroRangoEstadisticas = function() {
@@ -384,6 +457,9 @@ window.limpiarFiltroRangoEstadisticas = function() {
         if (el) el.value = '';
     });
     window.renderizarTablaHistorial(false);
+    if (typeof window.cargarSemanaEnPlanilla === 'function' && typeof window.semanaActivaIdx === 'number') {
+        window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    }
 };
 
 /**
@@ -519,7 +595,7 @@ window.renderizarTablaHistorial = async function(recargarBD = true) {
             </tr>
         `;
 
-        lista.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '')).forEach(h => {
+        lista.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).forEach(h => {
             const k = (h.nombre || '').trim().toLowerCase();
             const hData = mapaHist[k] || {};
 
