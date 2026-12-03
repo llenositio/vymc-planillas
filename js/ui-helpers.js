@@ -1,5 +1,6 @@
 /**
- * Helpers de Interfaz de Usuario (Selects con prioridad inteligente y botones WhatsApp)
+ * Helpers de Interfaz de Usuario (Selects con prioridad inteligente,
+ * marcas de parejas de 1 a 5 grados en rojo y botones WhatsApp)
  */
 
 function escaparHTMLUI(valor) {
@@ -43,7 +44,60 @@ window.obtenerOpcionesHermanos = function(cat) {
     });
 };
 
+/**
+ * Busca la contraparte asignada en la misma parte y sala (titular/estudiante <-> ayudante)
+ * para marcar parejas en ambos sentidos
+ */
+function obtenerCompaneroAsignadoEnParte(idSelect) {
+    const match = String(idSelect || '').match(/^sel-parte([BC]?)(-ayu)?-(\d+)$/);
+    if (!match) return '';
+
+    const salaSuffix = match[1] || '';
+    const esAyudante = Boolean(match[2]);
+    const parteIdx = parseInt(match[3], 10);
+
+    const semanas = Array.isArray(window.programaMes) ? window.programaMes : [];
+    const idxSem = (typeof window.semanaActivaIdx === 'number' && window.semanaActivaIdx >= 0) ? window.semanaActivaIdx : 0;
+    const parte = semanas[idxSem]?.partes?.[parteIdx];
+    if (!parte) return '';
+
+    if (esAyudante) {
+        if (salaSuffix === 'B') return window.fNom(parte.asigB);
+        if (salaSuffix === 'C') return window.fNom(parte.asigC);
+        return window.fNom(parte.asig);
+    } else {
+        if (salaSuffix === 'B') return window.fNom(parte.asigBAyudante);
+        if (salaSuffix === 'C') return window.fNom(parte.asigCAyudante);
+        return window.fNom(parte.asigAyudante);
+    }
+}
+
+/**
+ * Devuelve estilo inline en 5 grados de rojo (tope en 5 veces) sin modificar el orden
+ */
+function obtenerEstiloGradoPareja(vecesPareja) {
+    const grado = Math.min(Math.max(parseInt(vecesPareja, 10) || 0, 0), 5);
+    if (grado <= 0) return '';
+
+    const paletasRojo = {
+        1: 'background-color: #fee2e2; color: #7f1d1d;',
+        2: 'background-color: #fecaca; color: #7f1d1d; font-weight: 600;',
+        3: 'background-color: #fca5a5; color: #450a0a; font-weight: 700;',
+        4: 'background-color: #f87171; color: #ffffff; font-weight: 700;',
+        5: 'background-color: #dc2626; color: #ffffff; font-weight: 800;'
+    };
+
+    return paletasRojo[grado] || '';
+}
+
 window.crearSelectHTML = function(id, cat, valorActual = "", placeholder = "ELEGIR") {
+    if (typeof window.procesarHistorialAsignaciones === 'function' && (!window.historialPorHermanoRol || Object.keys(window.historialPorHermanoRol).length === 0)) {
+        const rango = typeof window.obtenerRangoEstadisticasSeleccionado === 'function'
+            ? window.obtenerRangoEstadisticasSeleccionado()
+            : { desdeNum: null, hastaNum: null };
+        window.procesarHistorialAsignaciones(rango.desdeNum, rango.hastaNum);
+    }
+
     let aptos = window.obtenerOpcionesHermanos(cat);
 
     // Mapeo de categoría del select a clave del motor de historial
@@ -103,21 +157,29 @@ window.crearSelectHTML = function(id, cat, valorActual = "", placeholder = "ELEG
         });
     }
 
+    const companeroActual = obtenerCompaneroAsignadoEnParte(id);
     const valorLimpio = window.fNom(valorActual) || (valorActual || '').trim();
     let options = `<option value="">-- ${escaparHTMLUI(placeholder)} --</option>`;
 
+    const armarOpcion = (nombreCandidato, estaSeleccionado) => {
+        const cantMes = conteoActivo[nombreCandidato] || 0;
+        const badge = cantMes > 0 ? ` (⚠️ ${cantMes} asig.)` : '';
+        const vecesPareja = companeroActual && typeof window.obtenerVecesPareja === 'function'
+            ? window.obtenerVecesPareja(companeroActual, nombreCandidato)
+            : 0;
+        const estiloPareja = obtenerEstiloGradoPareja(vecesPareja);
+        const styleAttr = estiloPareja ? ` style="${estiloPareja}"` : '';
+        const sel = estaSeleccionado ? ' selected' : '';
+        return `<option value="${escaparHTMLUI(nombreCandidato)}"${styleAttr}${sel}>${escaparHTMLUI(nombreCandidato)}${badge}</option>`;
+    };
+
     const estaEnAptos = aptos.some(h => h.nombre === valorLimpio);
     if (valorLimpio && !estaEnAptos) {
-        const cantPrev = conteoActivo[valorLimpio] || 0;
-        const badgePrev = cantPrev > 0 ? ` (⚠️ ${cantPrev} asig.)` : '';
-        options += `<option value="${escaparHTMLUI(valorLimpio)}" selected>${escaparHTMLUI(valorLimpio)}${badgePrev}</option>`;
+        options += armarOpcion(valorLimpio, true);
     }
 
     aptos.forEach(h => {
-        const sel = h.nombre === valorLimpio ? 'selected' : '';
-        const cantMes = conteoActivo[h.nombre] || 0;
-        const badge = cantMes > 0 ? ` (⚠️ ${cantMes} asig.)` : '';
-        options += `<option value="${escaparHTMLUI(h.nombre)}" ${sel}>${escaparHTMLUI(h.nombre)}${badge}</option>`;
+        options += armarOpcion(h.nombre, h.nombre === valorLimpio);
     });
 
     const asignacionesActual = valorLimpio ? (conteoActivo[valorLimpio] || 0) : 0;
