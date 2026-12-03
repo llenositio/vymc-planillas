@@ -20,6 +20,12 @@ function mostrarAvisoAsignacion(mensaje, tipo = 'warning') {
     }
 }
 
+function sincronizarTiempoRealPlanilla() {
+    if (typeof window.recalcularHistorialEnTiempoReal === 'function') {
+        window.recalcularHistorialEnTiempoReal(false);
+    }
+}
+
 function obtenerValorAsignacionPorId(sem, idSelect) {
     if (!sem) return '';
     if (idSelect === 'sel-presidencia') return sem.presidencia || '';
@@ -376,6 +382,8 @@ window.cargarSemanaEnPlanilla = function(idx) {
     if (!Array.isArray(sem.canciones)) sem.canciones = ["", "", ""];
     if (!Array.isArray(sem.partes)) sem.partes = [];
 
+    sincronizarTiempoRealPlanilla();
+
     const puedeEditar = puedeEditarPlanillaVyMC();
     const ceAttr = puedeEditar ? 'true' : 'false';
     const disAttr = puedeEditar ? '' : 'disabled';
@@ -552,14 +560,28 @@ window.cargarSemanaEnPlanilla = function(idx) {
         // DETERMINAR CATEGORÍA AUTOMÁTICA
         let catSelect = 'nvc';
         const tituloParte = parte.tit || '';
+        const descParte = parte.desc || parte.tipo || parte.detalle || '';
+        const textoParteCompleto = `${tituloParte} ${descParte}`.toLowerCase();
+
         if (parte.seccion === 'tesoros') {
-            if (tituloParte.startsWith('1.')) catSelect = 'disc';
-            else if (tituloParte.startsWith('2.')) catSelect = 'perlas';
-            else if (tituloParte.startsWith('3.') || tituloParte.toLowerCase().includes('lectura')) catSelect = 'lec';
+            if (tituloParte.trim().startsWith('1.')) catSelect = 'disc';
+            else if (tituloParte.trim().startsWith('2.') || textoParteCompleto.includes('perlas escondidas')) catSelect = 'perlas';
+            else if (tituloParte.trim().startsWith('3.') || textoParteCompleto.includes('lectura de la biblia') || tituloParte.toLowerCase().includes('lectura')) catSelect = 'lec';
         } else if (parte.seccion === 'maestros') {
             catSelect = 'smm';
         } else if (parte.seccion === 'vida') {
-            if (esEstudioBiblico) catSelect = 'eb';
+            if (esEstudioBiblico) {
+                catSelect = 'eb';
+            } else if (
+                textoParteCompleto.includes('necesidades locales') ||
+                textoParteCompleto.includes('necesidades lucales') ||
+                textoParteCompleto.includes('nec loc') ||
+                textoParteCompleto.includes('nec. loc')
+            ) {
+                catSelect = 'nvcNL';
+            } else {
+                catSelect = 'nvcC';
+            }
         }
 
         const esLecturaBibliaSalas = (
@@ -638,7 +660,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             </div>
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
-                                ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayud. A')}
+                                ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, 'smmA', parte.asigAyudante, 'Ayud. A')}
                                 ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                             </div>` : ''}
                         </div>
@@ -651,7 +673,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             </div>
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
-                                ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, catSelect, parte.asigBAyudante, 'Ayud. B')}
+                                ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, 'smmA', parte.asigBAyudante, 'Ayud. B')}
                                 ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar B')}
                             </div>` : ''}
                         </div>
@@ -667,7 +689,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             </div>
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
-                                ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayu. A')}
+                                ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, 'smmA', parte.asigAyudante, 'Ayu. A')}
                                 ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                             </div>` : ''}
                         </div>
@@ -680,7 +702,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             </div>
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
-                                ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, catSelect, parte.asigBAyudante, 'Ayu. B')}
+                                ${crearSelectHTML(`sel-parteB-ayu-${pIdx}`, 'smmA', parte.asigBAyudante, 'Ayu. B')}
                                 ${crearBotonWhatsAppHTML(parte.asigBAyudante, parte.asigB, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar B')}
                             </div>` : ''}
                         </div>
@@ -693,7 +715,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                             </div>
                             ${llevaAyudante ? `
                             <div class="flex items-center justify-center gap-0.5 border-t border-slate-200 pt-0.5">
-                                ${crearSelectHTML(`sel-parteC-ayu-${pIdx}`, catSelect, parte.asigCAyudante, 'Ayu. C')}
+                                ${crearSelectHTML(`sel-parteC-ayu-${pIdx}`, 'smmA', parte.asigCAyudante, 'Ayu. C')}
                                 ${crearBotonWhatsAppHTML(parte.asigCAyudante, parte.asigC, 'Ayudante en: ' + (parte.tit || ''), 'Sala Auxiliar C')}
                             </div>` : ''}
                         </div>
@@ -711,7 +733,7 @@ window.cargarSemanaEnPlanilla = function(idx) {
                     </td>
                     <td colspan="3" class="font-black uppercase text-amber-950 bg-amber-100/50 text-center text-xs">
                         <div class="flex items-center justify-center gap-1">
-                            ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, catSelect, parte.asigAyudante, 'Ayudante')}
+                            ${crearSelectHTML(`sel-parte-ayu-${pIdx}`, 'smmA', parte.asigAyudante, 'Ayudante')}
                             ${crearBotonWhatsAppHTML(parte.asigAyudante, parte.asig, 'Ayudante en: ' + (parte.tit || ''), 'Sala Principal')}
                         </div>
                     </td>
@@ -935,6 +957,7 @@ window.actualizarCampoSemana = function(campo, valor) {
     if (!sem) return;
     sem[campo] = String(valor ?? '').trim();
     if (campo === 'semana') window.renderizarSelectorSemanas();
+    sincronizarTiempoRealPlanilla();
     window.notificarYGuardarAutosave();
 };
 
@@ -952,6 +975,10 @@ window.actualizarCampoParte = function(idxParte, campo, valor) {
     const sem = window.programaMes[window.semanaActivaIdx];
     if (!sem || !Array.isArray(sem.partes) || !sem.partes[idxParte]) return;
     sem.partes[idxParte][campo] = String(valor ?? '').trim();
+    sincronizarTiempoRealPlanilla();
+    if (campo === 'tit' || campo === 'desc') {
+        window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    }
     window.notificarYGuardarAutosave();
 };
 
@@ -1001,6 +1028,7 @@ window.guardarAsignacionSemana = function(idSelect) {
         if (sem.partes && sem.partes[idx]) sem.partes[idx].asig = val;
     }
 
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 
@@ -1014,6 +1042,7 @@ window.actualizarTipoSemana = function(nuevoTipo) {
     const sem = window.programaMes[window.semanaActivaIdx];
     if (!sem) return;
     sem.tipoSemana = nuevoTipo;
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 };
@@ -1023,6 +1052,7 @@ window.cambiarNumSalasSemana = function(num) {
     const sem = window.programaMes[window.semanaActivaIdx];
     if (!sem) return;
     sem.numSalas = parseInt(num, 10) || 1;
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 };
@@ -1050,6 +1080,7 @@ window.agregarParteSeccion = function(seccion) {
         );
         if (idxEstudio !== -1) {
             partes.splice(idxEstudio, 0, nueva);
+            sincronizarTiempoRealPlanilla();
             window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
             window.notificarYGuardarAutosave();
             return;
@@ -1069,6 +1100,7 @@ window.agregarParteSeccion = function(seccion) {
         partes.push(nueva);
     }
 
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 };
@@ -1078,6 +1110,7 @@ window.eliminarParte = function(idxParte) {
     const sem = window.programaMes[window.semanaActivaIdx];
     if (!sem || !Array.isArray(sem.partes)) return;
     sem.partes.splice(idxParte, 1);
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 };
@@ -1087,6 +1120,7 @@ window.agregarNuevaSemana = function() {
     if (!Array.isArray(window.programaMes)) window.programaMes = [];
     window.programaMes.push(crearEstructuraSemanaEjemplo());
     window.semanaActivaIdx = window.programaMes.length - 1;
+    sincronizarTiempoRealPlanilla();
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 };
@@ -1100,6 +1134,7 @@ window.eliminarSemanaActiva = function() {
     if (confirm("¿Eliminar esta semana del programa?")) {
         window.programaMes.splice(window.semanaActivaIdx, 1);
         window.semanaActivaIdx = 0;
+        sincronizarTiempoRealPlanilla();
         window.cargarSemanaEnPlanilla(0);
         window.notificarYGuardarAutosave();
     }
@@ -1110,6 +1145,7 @@ window.resetearPlanillaMes = function() {
     if (confirm("¿Restaurar la planilla mensual a sus valores por defecto?")) {
         inicializarMesDefault(4);
         window.semanaActivaIdx = 0;
+        sincronizarTiempoRealPlanilla();
         window.cargarSemanaEnPlanilla(0);
         window.notificarYGuardarAutosave();
     }
@@ -1119,6 +1155,7 @@ window.guardarMesManual = function() {
     if (!puedeEditarPlanillaVyMC()) return;
     const input = document.getElementById('inputNombreMes');
     if (input) window.nombreMesGlobal = input.value.trim().toUpperCase();
+    sincronizarTiempoRealPlanilla();
     window.notificarYGuardarAutosave();
 };
 
