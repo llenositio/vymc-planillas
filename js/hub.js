@@ -81,14 +81,14 @@ async function cargarModulosTerritorios() {
         uiMod
     ] = await Promise.all([
         importarModuloSeguro('./territorios/terr-state.js'),
-        importarModuloSeguro('./territorios/edificios.js'),
-        importarModuloSeguro('./territorios/manzanas.js'),
-        importarModuloSeguro('./territorios/telefonos.js'),
-        importarModuloSeguro('./territorios/salidas.js'),
-        importarModuloSeguro('./territorios/estadisticas.js'),
-        importarModuloSeguro('./territorios/admin.js'),
-        importarModuloSeguro('./territorios/revision-anual.js'),
-        importarModuloSeguro('./territorios/ui-helpers.js')
+        importarModuloSeguro('./territorios/terr-edificios.js'),
+        importarModuloSeguro('./territorios/terr-manzanas.js'),
+        importarModuloSeguro('./territorios/terr-telefonos.js'),
+        importarModuloSeguro('./territorios/terr-salidas.js'),
+        importarModuloSeguro('./territorios/terr-estadisticas.js'),
+        importarModuloSeguro('./territorios/terr-admin.js'),
+        importarModuloSeguro('./territorios/terr-revision-anual.js'),
+        importarModuloSeguro('./territorios/terr-ui-helpers.js')
     ]);
 
     const hayAlguno = Boolean(
@@ -469,7 +469,7 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
     if (modulo === 'territorios') {
         const mods = await asegurarDatosTerritorios();
         if (!mods && !esSuperAdmin()) {
-            mostrarAviso('El módulo de Territorios aún no está cargado en js/territorios/.', 'warning');
+            mostrarAviso('El módulo de Territorios aún no está cargado en js/Territorios/.', 'warning');
             window.irAlHub();
             return;
         }
@@ -613,7 +613,7 @@ window.cambiarPestaña = async function (pestaña) {
                 fnRender(container);
             }
         } else {
-            container.innerHTML = `<div class="bg-white p-6 rounded-2xl border border-amber-200 text-sm text-slate-700">La vista de <b>${esc(subTab)}</b> no pudo cargarse (revisá los imports dentro de <code>js/territorios/</code>).</div>`;
+            container.innerHTML = `<div class="bg-white p-6 rounded-2xl border border-amber-200 text-sm text-slate-700">La vista de <b>${esc(subTab)}</b> no pudo cargarse (revisá los imports dentro de <code>js/Territorios/</code>).</div>`;
         }
     }
 
