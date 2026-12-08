@@ -1,7 +1,7 @@
 /**
  * Módulo de Planilla Mensual de Acomodadores y Audio / Video (planillas_av)
  * Incluye motor de descarte inteligente (Aptitud + Ausencia + Cruce ES/FS separado + No duplicar en misma reunión),
- * selector de mes en pantalla, aviso cuando falta la planilla VyMC del mes,
+ * selector de mes en pantalla, bloqueo claro "MES NO DISPONIBLE" cuando falta la planilla VyMC del mes,
  * contador de asignaciones (N), resaltado buscador y envío WhatsApp cuadrilla/individual/planilla completa.
  */
 
@@ -106,25 +106,21 @@ function obtenerMesActivoPlanillaAV() {
 }
 
 function sincronizarControlesMesAV(mesClave) {
-    const inputMes = document.getElementById('inputNombreMes');
-    if (inputMes) {
-        inputMes.value = mesClave;
-    }
-    window.nombreMesGlobal = mesClave;
+    const limpio = String(mesClave || '').trim().toUpperCase();
+    if (!limpio) return;
 
     const selMes = document.getElementById('selectMesPlanillaAV');
     const selAnio = document.getElementById('selectAnioPlanillaAV');
-    if (selMes && selAnio && mesClave) {
-        const partes = mesClave.split(/\s+/);
-        if (partes.length >= 2) {
-            const mesParte = partes[0].toUpperCase();
-            const anioParte = partes[partes.length - 1];
-            if (Array.from(selMes.options).some(o => o.value === mesParte)) {
-                selMes.value = mesParte;
-            }
-            if (Array.from(selAnio.options).some(o => o.value === anioParte)) {
-                selAnio.value = anioParte;
-            }
+    const partes = limpio.split(/\s+/);
+
+    if (selMes && selAnio && partes.length >= 2) {
+        const mesParte = partes[0].toUpperCase();
+        const anioParte = partes[partes.length - 1];
+        if (Array.from(selMes.options).some(o => o.value === mesParte)) {
+            selMes.value = mesParte;
+        }
+        if (Array.from(selAnio.options).some(o => o.value === anioParte)) {
+            selAnio.value = anioParte;
         }
     }
 }
@@ -160,17 +156,17 @@ function asegurarBarraSelectorMesAV() {
     barra.innerHTML = `
         <div class="flex flex-wrap items-center gap-2">
             <span class="font-extrabold text-slate-800 uppercase">Mes de la planilla:</span>
-            <select id="selectMesPlanillaAV" onchange="window.cambiarMesPlanillaAV()" class="bg-white border border-slate-300 rounded px-2.5 py-1 font-bold text-slate-800 outline-none focus:ring-1 focus:ring-emerald-500">
+            <select id="selectMesPlanillaAV" onchange="window.prepararCambioMesPlanillaAV()" class="bg-white border border-slate-300 rounded px-2.5 py-1 font-bold text-slate-800 outline-none focus:ring-1 focus:ring-emerald-500">
                 ${optMeses}
             </select>
-            <select id="selectAnioPlanillaAV" onchange="window.cambiarMesPlanillaAV()" class="bg-white border border-slate-300 rounded px-2.5 py-1 font-bold text-slate-800 outline-none focus:ring-1 focus:ring-emerald-500">
+            <select id="selectAnioPlanillaAV" onchange="window.prepararCambioMesPlanillaAV()" class="bg-white border border-slate-300 rounded px-2.5 py-1 font-bold text-slate-800 outline-none focus:ring-1 focus:ring-emerald-500">
                 ${optAnios}
             </select>
-            <button type="button" onclick="window.cargarPlanillaAVDesdeSupabase()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1 rounded transition">
+            <button type="button" id="btnCargarMesPlanillaAV" onclick="window.cargarPlanillaAVDesdeSupabase()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1 rounded transition cursor-pointer">
                 Cargar Mes
             </button>
         </div>
-        <span id="estadoMesVyMCAV" class="text-[11px] font-bold text-slate-600"></span>
+        <span id="estadoMesVyMCAV" class="text-[11px] font-extrabold px-2.5 py-1 rounded border"></span>
     `;
 
     contenedor.parentNode.insertBefore(barra, contenedor);
@@ -182,36 +178,41 @@ function actualizarIndicadorEstadoVyMCAV() {
 
     const mes = window.estadoPlanillaVyMCMes?.mes || obtenerMesActivoPlanillaAV();
     if (window.estadoPlanillaVyMCMes?.existe) {
-        badge.className = 'text-[11px] font-bold text-emerald-700';
+        badge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded border bg-emerald-50 text-emerald-800 border-emerald-300';
         badge.textContent = `Planilla VyMC de ${mes}: disponible`;
     } else {
-        badge.className = 'text-[11px] font-bold text-amber-700';
-        badge.textContent = `Planilla VyMC de ${mes}: pendiente`;
+        badge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded border bg-rose-100 text-rose-800 border-rose-300';
+        badge.textContent = `MES NO DISPONIBLE (${mes} sin planilla VyMC)`;
     }
 }
 
-window.cambiarMesPlanillaAV = async function() {
+/**
+ * Al cambiar el desplegable de mes o año, limpia los datos del mes anterior
+ * para evitar mezclar fechas o asignaciones de otro mes antes de hacer "Cargar Mes".
+ */
+window.prepararCambioMesPlanillaAV = function() {
     const mesElegido = obtenerMesActivoPlanillaAV();
-    sincronizarControlesMesAV(mesElegido);
+    window.programaMesAV = [];
+    window.estadoPlanillaVyMCMes = {
+        mes: mesElegido,
+        existe: false,
+        semanas: []
+    };
+    window.renderizarPlanillaAV();
+};
+
+window.cambiarMesPlanillaAV = async function() {
+    window.prepararCambioMesPlanillaAV();
     await window.cargarPlanillaAVDesdeSupabase();
 };
 
 /**
- * Consulta si existe la planilla de VyMC para el mes indicado.
- * Si coincide con la planilla ya cargada en memoria para ese mes, la usa;
- * si no, busca en Supabase ('planillas').
+ * Consulta si existe y está cargada la planilla de VyMC para el mes indicado.
+ * Requiere que existan semanas válidas guardadas para ese mes_ano en 'planillas'.
  */
 async function obtenerPlanillaVyMCParaMes(mesClave) {
     const idCongre = obtenerIdCongregacionPlanillaAV();
     const mesNorm = String(mesClave || '').trim().toUpperCase();
-
-    const mesMemoria = String(
-        document.getElementById('inputNombreMes')?.value || window.nombreMesGlobal || ''
-    ).trim().toUpperCase();
-
-    if (Array.isArray(window.programaMes) && window.programaMes.length > 0 && mesMemoria === mesNorm) {
-        return { existe: true, semanas: window.programaMes };
-    }
 
     if (!idCongre || !mesNorm) {
         return { existe: false, semanas: [] };
@@ -230,11 +231,21 @@ async function obtenerPlanillaVyMCParaMes(mesClave) {
     }
 
     const semanas = parsearDatosPlanillaVyMC(data?.datos);
-    if (data && Array.isArray(semanas) && semanas.length > 0) {
-        if (mesMemoria === mesNorm || !mesMemoria) {
-            window.programaMes = semanas;
-            window.nombreMesGlobal = mesNorm;
-        }
+    const tieneSemanasValidas = Array.isArray(semanas) && semanas.length > 0 && semanas.some(s => {
+        const tieneFecha = Boolean(String(s?.semana || '').trim() && String(s?.semana || '').trim().toUpperCase() !== 'FECHA');
+        const tienePartes = Array.isArray(s?.partes) && s.partes.some(p => String(p?.tit || '').trim() || String(p?.asig || '').trim());
+        const tieneAsignados = Boolean(
+            String(s?.presidencia || '').trim() ||
+            String(s?.oracionIni || '').trim() ||
+            String(s?.domPresi || '').trim() ||
+            String(s?.domLector || '').trim() ||
+            String(s?.asigViajanteEntreSemana || '').trim() ||
+            String(s?.asigViajanteDiscPub || '').trim()
+        );
+        return tieneFecha || tienePartes || tieneAsignados;
+    });
+
+    if (data && tieneSemanasValidas) {
         return { existe: true, semanas };
     }
 
@@ -314,9 +325,6 @@ function parsearRangoSemana(textoSemana, mesAnoStr) {
 }
 
 function obtenerSemanasVyMCActivas(indexSemana) {
-    if (Array.isArray(window.programaMes) && window.programaMes[indexSemana]) {
-        return window.programaMes;
-    }
     if (Array.isArray(window.estadoPlanillaVyMCMes?.semanas) && window.estadoPlanillaVyMCMes.semanas[indexSemana]) {
         return window.estadoPlanillaVyMCMes.semanas;
     }
@@ -359,6 +367,8 @@ function obtenerAsignadosReunionPorTipo(indexSemana, tipoDia) {
         const camposFS = [
             sem.domPresi,
             sem.domLector,
+            sem.asigConductorAtalaya,
+            sem.asigOracionDomFin,
             sem.asigViajanteDiscPub,
             sem.asigViajanteDiscFin
         ];
@@ -395,6 +405,8 @@ function obtenerConteoMensualAV() {
  * 5. Ordena por menor cantidad de asignaciones en el mes y devuelve { nombre, conteoMes }
  */
 window.obtenerElegiblesAVPorTipo = function(puestoKey, tipoDia, indexSemana, valorActual = "") {
+    if (!window.estadoPlanillaVyMCMes?.existe) return [];
+
     const campoAptitud = (tipoDia === 'ES') ? `${puestoKey}_es` : `${puestoKey}_fs`;
     const semanaObj = window.programaMesAV[indexSemana];
     const textoSemana = semanaObj ? semanaObj.fecha : "";
@@ -462,13 +474,23 @@ window.obtenerElegiblesAVPorTipo = function(puestoKey, tipoDia, indexSemana, val
 };
 
 /**
- * Carga la planilla mensual AV desde Supabase verificando primero si existe
- * la planilla VyMC del mes seleccionado (de la cual dependen los asignados).
+ * Carga la planilla mensual AV desde Supabase exigiendo que la planilla VyMC
+ * del mes seleccionado esté disponible (de ella salen las fechas y restricciones).
  */
 window.cargarPlanillaAVDesdeSupabase = async function() {
     asegurarBarraSelectorMesAV();
 
     const idCongre = obtenerIdCongregacionPlanillaAV();
+    const mesBuscado = obtenerMesActivoPlanillaAV();
+    sincronizarControlesMesAV(mesBuscado);
+
+    window.programaMesAV = [];
+    window.estadoPlanillaVyMCMes = {
+        mes: mesBuscado,
+        existe: false,
+        semanas: []
+    };
+
     if (!idCongre) {
         window.renderizarPlanillaAV();
         return;
@@ -480,8 +502,11 @@ window.cargarPlanillaAVDesdeSupabase = async function() {
         }
     }
 
-    const mesBuscado = obtenerMesActivoPlanillaAV();
-    sincronizarControlesMesAV(mesBuscado);
+    if (!Array.isArray(window.ausenciasMes) || window.ausenciasMes.length === 0) {
+        if (typeof window.cargarAusenciasDesdeSupabase === 'function') {
+            await window.cargarAusenciasDesdeSupabase();
+        }
+    }
 
     const estadoVyMC = await obtenerPlanillaVyMCParaMes(mesBuscado);
     window.estadoPlanillaVyMCMes = {
@@ -490,6 +515,12 @@ window.cargarPlanillaAVDesdeSupabase = async function() {
         semanas: estadoVyMC.semanas
     };
     actualizarIndicadorEstadoVyMCAV();
+
+    if (!estadoVyMC.existe) {
+        window.programaMesAV = [];
+        window.renderizarPlanillaAV();
+        return;
+    }
 
     const { data, error } = await db
         .from('planillas_av')
@@ -503,20 +534,23 @@ window.cargarPlanillaAVDesdeSupabase = async function() {
     }
 
     const inputTelGrupo = document.getElementById('inputTelGrupoAV');
+    const datosGuardados = data?.datos
+        ? (typeof data.datos === 'string' ? JSON.parse(data.datos) : (data.datos || []))
+        : [];
 
-    if (data && data.datos) {
-        window.programaMesAV = typeof data.datos === 'string' ? JSON.parse(data.datos) : (data.datos || []);
-        if (inputTelGrupo) {
-            inputTelGrupo.value = data.telefono_grupo || '';
-        }
-    } else if (estadoVyMC.existe && estadoVyMC.semanas.length > 0) {
-        window.programaMesAV = estadoVyMC.semanas.map((s, idx) => ({
-            fecha: s.semana || `SEMANA ${idx + 1}`,
-            puestosES: {},
-            puestosFS: {}
-        }));
+    window.programaMesAV = estadoVyMC.semanas.map((s, idx) => {
+        const previa = Array.isArray(datosGuardados) ? datosGuardados[idx] : null;
+        return {
+            fecha: s.semana || previa?.fecha || `SEMANA ${idx + 1}`,
+            puestosES: previa?.puestosES || {},
+            puestosFS: previa?.puestosFS || {}
+        };
+    });
 
-        if (inputTelGrupo && !inputTelGrupo.value) {
+    if (inputTelGrupo) {
+        if (data && data.telefono_grupo) {
+            inputTelGrupo.value = data.telefono_grupo;
+        } else if (!inputTelGrupo.value) {
             const { data: previo } = await db
                 .from('planillas_av')
                 .select('telefono_grupo')
@@ -529,8 +563,6 @@ window.cargarPlanillaAVDesdeSupabase = async function() {
                 inputTelGrupo.value = previo.telefono_grupo;
             }
         }
-    } else {
-        window.programaMesAV = [];
     }
 
     window.renderizarPlanillaAV();
@@ -547,22 +579,20 @@ window.renderizarPlanillaAV = function() {
     if (!contenedor) return;
 
     const mesActivo = obtenerMesActivoPlanillaAV();
-    const faltaVyMC = !window.estadoPlanillaVyMCMes?.existe && (!Array.isArray(window.programaMesAV) || window.programaMesAV.length === 0);
+    const vyMCDisponible = Boolean(window.estadoPlanillaVyMCMes?.existe);
 
-    if (faltaVyMC) {
+    if (!vyMCDisponible) {
         contenedor.innerHTML = `
-            <div class="p-6 bg-amber-50 border-2 border-amber-300 rounded-xl text-center space-y-2">
-                <p class="text-sm font-black text-amber-950 uppercase">
-                    Falta la planilla VyMC de ${escaparHTMLPlanillaAV(mesActivo)}
+            <div class="p-6 bg-rose-50 border-2 border-rose-300 rounded-xl text-center space-y-2">
+                <p class="text-base font-black text-rose-900 uppercase tracking-wide">
+                    MES NO DISPONIBLE
                 </p>
-                <p class="text-xs font-medium text-amber-900">
-                    La planilla de Acomodadores y Audio / Video depende de los asignados de la reunión del mes seleccionado. Primero creá o cargá la planilla VyMC de <b>${escaparHTMLPlanillaAV(mesActivo)}</b>.
+                <p class="text-xs font-bold text-rose-800">
+                    La planilla VyMC de ${escaparHTMLPlanillaAV(mesActivo)} aún no está disponible.
                 </p>
-                <div class="pt-2">
-                    <button type="button" onclick="window.cargarPlanillaAVDesdeSupabase()" class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition">
-                        Reintentar verificar VyMC
-                    </button>
-                </div>
+                <p class="text-xs text-slate-700">
+                    Primero debe completarse y guardarse la planilla de reunión (VyMC) para cargar las fechas de las reuniones y aplicar las limitaciones de los hermanos.
+                </p>
             </div>
         `;
         if (typeof window.renderizarTablaResumenAV === 'function') {
@@ -613,9 +643,7 @@ window.renderizarPlanillaAV = function() {
             if (dIdx === 0) {
                 html += `
                     <td rowspan="2" class="border border-slate-400 px-2 py-2 font-black text-slate-900 text-center align-middle bg-slate-100">
-                        <span contenteditable="${!esMensajero}" 
-                              onblur="window.actualizarFechaSemanaAV(${sIdx}, this.innerText)"
-                              class="editable-field uppercase block">${escaparHTMLPlanillaAV(sem.fecha || '')}</span>
+                        <span class="uppercase block">${escaparHTMLPlanillaAV(sem.fecha || '')}</span>
                     </td>
                 `;
             }
@@ -696,7 +724,7 @@ window.renderizarPlanillaAV = function() {
  * Actualiza el texto de fecha de una semana en la planilla AV
  */
 window.actualizarFechaSemanaAV = function(indexSemana, nuevoTexto) {
-    if (!window.programaMesAV[indexSemana]) return;
+    if (!window.estadoPlanillaVyMCMes?.existe || !window.programaMesAV[indexSemana]) return;
     const limpio = nuevoTexto.trim().toUpperCase();
     if (limpio) {
         window.programaMesAV[indexSemana].fecha = limpio;
@@ -707,6 +735,7 @@ window.actualizarFechaSemanaAV = function(indexSemana, nuevoTexto) {
  * Asigna un hermano a un puesto ES o FS y re-renderiza para actualizar botones de WhatsApp y conteos
  */
 window.asignarHermanoAVPorTipo = function(indexSemana, tipoDia, puestoKey, nombreHermano) {
+    if (!window.estadoPlanillaVyMCMes?.existe) return;
     if (window.rolUsuarioActual && window.rolUsuarioActual.startsWith('mensajero_')) {
         return;
     }
@@ -727,6 +756,11 @@ window.asignarHermanoAVPorTipo = function(indexSemana, tipoDia, puestoKey, nombr
 window.guardarPlanillaAVEnSupabase = async function(silencioso = false) {
     if (window.rolUsuarioActual && window.rolUsuarioActual.startsWith('mensajero_')) {
         if (!silencioso) alert("Tu usuario tiene rol de solo lectura y no puede guardar cambios.");
+        return;
+    }
+
+    if (!window.estadoPlanillaVyMCMes?.existe) {
+        if (!silencioso) alert("MES NO DISPONIBLE: Primero debe estar cargada la planilla VyMC de este mes.");
         return;
     }
 
