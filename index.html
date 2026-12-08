@@ -985,6 +985,9 @@
                 DICIEMBRE: 'DICIEMBRE', DIC: 'DICIEMBRE'
             };
 
+            let actualizandoSincronizacion = false;
+            let observandoAnios = false;
+
             function limpiarToken(str) {
                 return String(str || '')
                     .normalize('NFD')
@@ -1016,62 +1019,85 @@
             }
 
             function extenderSelectsAnioHasta2032() {
-                const anioInicio = Math.min(new Date().getFullYear(), 2026);
-                const anioFin = Math.max(new Date().getFullYear() + 2, 2032);
-                document.querySelectorAll('select').forEach((sel) => {
-                    const ident = `${sel.id || ''} ${sel.name || ''}`.toLowerCase();
-                    if (!ident.includes('anio') && !ident.includes('año') && !ident.includes('year')) return;
-                    const actual = sel.value;
-                    const existentes = new Set(Array.from(sel.options).map((o) => String(o.value)));
-                    for (let y = anioInicio; y <= anioFin; y++) {
-                        const yStr = String(y);
-                        if (!existentes.has(yStr)) {
-                            const opt = document.createElement('option');
-                            opt.value = yStr;
-                            opt.textContent = yStr;
-                            sel.appendChild(opt);
+                if (observandoAnios) return;
+                observandoAnios = true;
+                try {
+                    const anioInicio = Math.min(new Date().getFullYear(), 2026);
+                    const anioFin = Math.max(new Date().getFullYear() + 2, 2032);
+                    document.querySelectorAll('select').forEach((sel) => {
+                        const ident = `${sel.id || ''} ${sel.name || ''}`.toLowerCase();
+                        if (!ident.includes('anio') && !ident.includes('año') && !ident.includes('year')) return;
+                        const actual = sel.value;
+                        const existentes = new Set(Array.from(sel.options).map((o) => String(o.value)));
+                        for (let y = anioInicio; y <= anioFin; y++) {
+                            const yStr = String(y);
+                            if (!existentes.has(yStr)) {
+                                const opt = document.createElement('option');
+                                opt.value = yStr;
+                                opt.textContent = yStr;
+                                sel.appendChild(opt);
+                            }
                         }
-                    }
-                    if (actual) sel.value = actual;
-                });
+                        if (actual && Array.from(sel.options).some((o) => o.value === actual)) {
+                            sel.value = actual;
+                        }
+                    });
+                } finally {
+                    observandoAnios = false;
+                }
             }
 
             window.sincronizarSelectMesVyMC = function(valorExterno) {
+                if (actualizandoSincronizacion) return;
                 const selMes = document.getElementById('selectMesVyMC');
                 const selAnio = document.getElementById('selectAnioVyMC');
                 const inputHidden = document.getElementById('inputNombreMes');
                 if (!selMes || !selAnio || !inputHidden) return;
 
-                const fuente = valorExterno ?? inputHidden.value ?? window.nombreMesGlobal ?? 'DICIEMBRE 2026';
-                const { mes, anio } = parsearMesYAnio(fuente);
+                actualizandoSincronizacion = true;
+                try {
+                    const fuente = valorExterno ?? inputHidden.value ?? window.nombreMesGlobal ?? 'DICIEMBRE 2026';
+                    const { mes, anio } = parsearMesYAnio(fuente);
 
-                if (Array.from(selAnio.options).some((o) => o.value === anio)) {
-                    selAnio.value = anio;
-                }
-                if (MESES_CANONICOS.includes(mes)) {
-                    selMes.value = mes;
-                }
+                    if (Array.from(selAnio.options).some((o) => o.value === anio)) {
+                        selAnio.value = anio;
+                    }
+                    if (MESES_CANONICOS.includes(mes)) {
+                        selMes.value = mes;
+                    }
 
-                const combinado = `${selMes.value} ${selAnio.value}`.trim();
-                inputHidden.value = combinado;
-                window.nombreMesGlobal = combinado;
-                if (typeof window.actualizarTextoTituloMes === 'function') {
-                    window.actualizarTextoTituloMes(combinado);
+                    const combinado = `${selMes.value} ${selAnio.value}`.trim();
+                    if (inputHidden.value !== combinado) {
+                        inputHidden.value = combinado;
+                    }
+                    window.nombreMesGlobal = combinado;
+                    if (typeof window.actualizarTextoTituloMes === 'function') {
+                        window.actualizarTextoTituloMes(combinado);
+                    }
+                } finally {
+                    actualizandoSincronizacion = false;
                 }
             };
 
             window.aplicarSelectorMesAnioVyMC = function() {
+                if (actualizandoSincronizacion) return;
                 const selMes = document.getElementById('selectMesVyMC');
                 const selAnio = document.getElementById('selectAnioVyMC');
                 const inputHidden = document.getElementById('inputNombreMes');
                 if (!selMes || !selAnio || !inputHidden) return;
 
-                const combinado = `${selMes.value} ${selAnio.value}`.trim().toUpperCase();
-                inputHidden.value = combinado;
-                window.nombreMesGlobal = combinado;
-                if (typeof window.actualizarTextoTituloMes === 'function') {
-                    window.actualizarTextoTituloMes(combinado);
+                actualizandoSincronizacion = true;
+                try {
+                    const combinado = `${selMes.value} ${selAnio.value}`.trim().toUpperCase();
+                    inputHidden.value = combinado;
+                    window.nombreMesGlobal = combinado;
+                    if (typeof window.actualizarTextoTituloMes === 'function') {
+                        window.actualizarTextoTituloMes(combinado);
+                    }
+                } finally {
+                    actualizandoSincronizacion = false;
                 }
+
                 if (typeof window.notificarYGuardarAutosave === 'function') {
                     window.notificarYGuardarAutosave();
                 }
@@ -1080,20 +1106,6 @@
             document.addEventListener('DOMContentLoaded', () => {
                 extenderSelectsAnioHasta2032();
                 window.sincronizarSelectMesVyMC();
-
-                const inputHidden = document.getElementById('inputNombreMes');
-                if (inputHidden) {
-                    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-                    if (desc && desc.set) {
-                        Object.defineProperty(inputHidden, 'value', {
-                            get() { return desc.get.call(this); },
-                            set(v) {
-                                desc.set.call(this, v);
-                                window.sincronizarSelectMesVyMC(v);
-                            }
-                        });
-                    }
-                }
 
                 const obs = new MutationObserver(() => extenderSelectsAnioHasta2032());
                 obs.observe(document.body, { childList: true, subtree: true });
