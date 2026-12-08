@@ -140,8 +140,9 @@ function asegurarBarraSelectorMesAV() {
         'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
     ];
     const anioActual = new Date().getFullYear();
+    const anioMaximo = Math.max(anioActual + 2, 2032);
     const anios = [];
-    for (let y = anioActual - 2; y <= anioActual + 2; y++) {
+    for (let y = anioActual - 2; y <= anioMaximo; y++) {
         anios.push(String(y));
     }
 
