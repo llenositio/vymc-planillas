@@ -760,10 +760,3 @@ window.guardarPlanillaAVEnSupabase = async function(silencioso = false) {
         alert("Planilla AV guardada correctamente en Supabase.");
     }
 };
-```[cite: 7]
-
-<ElicitationsGroup message="Una vez que pruebes este archivo, decime cómo seguimos:">
-  <Elicitation label="El cartel funciona bien" query="Probé av-planilla.js y funciona bien el selector de mes y el aviso cuando falta VyMC. Pasemos al siguiente archivo."/>
-  <Elicitation label="Sigue sin verse la tabla" query="Al elegir un mes con planilla VyMC sigue sin verse la tabla de AV. ¿Qué revisamos?"/>
-  <Elicitation label="Subo av-herramientas.js" query="Te paso av-herramientas.js para continuar con el Punto 1."/>
-</ElicitationsGroup>
