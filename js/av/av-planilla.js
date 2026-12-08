@@ -1,7 +1,7 @@
 /**
  * Módulo de Planilla Mensual de Acomodadores y Audio / Video (planillas_av)
  * Incluye motor de descarte inteligente (Aptitud + Ausencia + Cruce ES/FS separado + No duplicar en misma reunión),
- * selector de mes en pantalla, bloqueo claro "MES NO DISPONIBLE" cuando falta la planilla VyMC del mes,
+ * selector de mes en pantalla, indicador de disponibilidad VyMC sin recuadro rojo,
  * contador de asignaciones (N), resaltado buscador y envío WhatsApp cuadrilla/individual/planilla completa.
  */
 
@@ -166,7 +166,7 @@ function asegurarBarraSelectorMesAV() {
                 Cargar Mes
             </button>
         </div>
-        <span id="estadoMesVyMCAV" class="text-[11px] font-extrabold px-2.5 py-1 rounded border"></span>
+        <span id="estadoMesVyMCAV" class="text-[11px] font-bold text-slate-600"></span>
     `;
 
     contenedor.parentNode.insertBefore(barra, contenedor);
@@ -178,10 +178,10 @@ function actualizarIndicadorEstadoVyMCAV() {
 
     const mes = window.estadoPlanillaVyMCMes?.mes || obtenerMesActivoPlanillaAV();
     if (window.estadoPlanillaVyMCMes?.existe) {
-        badge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded border bg-emerald-50 text-emerald-800 border-emerald-300';
+        badge.className = 'text-[11px] font-bold text-emerald-700';
         badge.textContent = `Planilla VyMC de ${mes}: disponible`;
     } else {
-        badge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded border bg-rose-100 text-rose-800 border-rose-300';
+        badge.className = 'text-[11px] font-bold text-slate-600';
         badge.textContent = `MES NO DISPONIBLE (${mes} sin planilla VyMC)`;
     }
 }
@@ -385,11 +385,13 @@ function obtenerConteoMensualAV() {
     const conteo = {};
     (window.programaMesAV || []).forEach(sem => {
         Object.values(sem.puestosES || {}).forEach(nombre => {
-            const clave = obtenerClaveHermanoAV(nombre);
+            const limpio = limpiarNombreAV(nombre);
+            const clave = obtenerClaveHermanoAV(limpio);
             if (clave) conteo[clave] = (conteo[clave] || 0) + 1;
         });
         Object.values(sem.puestosFS || {}).forEach(nombre => {
-            const clave = obtenerClaveHermanoAV(nombre);
+            const limpio = limpiarNombreAV(nombre);
+            const clave = obtenerClaveHermanoAV(limpio);
             if (clave) conteo[clave] = (conteo[clave] || 0) + 1;
         });
     });
@@ -473,6 +475,18 @@ window.obtenerElegiblesAVPorTipo = function(puestoKey, tipoDia, indexSemana, val
         });
 };
 
+function normalizarMapaPuestosAV(mapaRaw) {
+    const limpioObj = {};
+    if (!mapaRaw || typeof mapaRaw !== 'object') return limpioObj;
+    Object.entries(mapaRaw).forEach(([k, v]) => {
+        const nombreLimpio = limpiarNombreAV(String(v || ''));
+        if (nombreLimpio && !nombreLimpio.startsWith('--')) {
+            limpioObj[k] = nombreLimpio;
+        }
+    });
+    return limpioObj;
+}
+
 /**
  * Carga la planilla mensual AV desde Supabase exigiendo que la planilla VyMC
  * del mes seleccionado esté disponible (de ella salen las fechas y restricciones).
@@ -542,8 +556,8 @@ window.cargarPlanillaAVDesdeSupabase = async function() {
         const previa = Array.isArray(datosGuardados) ? datosGuardados[idx] : null;
         return {
             fecha: s.semana || previa?.fecha || `SEMANA ${idx + 1}`,
-            puestosES: previa?.puestosES || {},
-            puestosFS: previa?.puestosFS || {}
+            puestosES: normalizarMapaPuestosAV(previa?.puestosES),
+            puestosFS: normalizarMapaPuestosAV(previa?.puestosFS)
         };
     });
 
@@ -582,19 +596,7 @@ window.renderizarPlanillaAV = function() {
     const vyMCDisponible = Boolean(window.estadoPlanillaVyMCMes?.existe);
 
     if (!vyMCDisponible) {
-        contenedor.innerHTML = `
-            <div class="p-6 bg-rose-50 border-2 border-rose-300 rounded-xl text-center space-y-2">
-                <p class="text-base font-black text-rose-900 uppercase tracking-wide">
-                    MES NO DISPONIBLE
-                </p>
-                <p class="text-xs font-bold text-rose-800">
-                    La planilla VyMC de ${escaparHTMLPlanillaAV(mesActivo)} aún no está disponible.
-                </p>
-                <p class="text-xs text-slate-700">
-                    Primero debe completarse y guardarse la planilla de reunión (VyMC) para cargar las fechas de las reuniones y aplicar las limitaciones de los hermanos.
-                </p>
-            </div>
-        `;
+        contenedor.innerHTML = '';
         if (typeof window.renderizarTablaResumenAV === 'function') {
             window.renderizarTablaResumenAV();
         }
@@ -606,6 +608,9 @@ window.renderizarPlanillaAV = function() {
 
     if (!Array.isArray(window.programaMesAV) || window.programaMesAV.length === 0) {
         contenedor.innerHTML = `<p class="text-center text-xs text-slate-500 py-6">No hay semanas cargadas para ${escaparHTMLPlanillaAV(mesActivo)}.</p>`;
+        if (typeof window.renderizarTablaResumenAV === 'function') {
+            window.renderizarTablaResumenAV();
+        }
         return;
     }
 
@@ -657,7 +662,7 @@ window.renderizarPlanillaAV = function() {
             `;
 
             puestos.forEach(p => {
-                const valorActual = puestosAsignados[p.key] || "";
+                const valorActual = limpiarNombreAV(puestosAsignados[p.key] || "");
                 const elegibles = window.obtenerElegiblesAVPorTipo(p.key, dia.tipo, sIdx, valorActual);
 
                 let opciones = `<option value="">-- Elegir --</option>`;
@@ -732,9 +737,9 @@ window.actualizarFechaSemanaAV = function(indexSemana, nuevoTexto) {
 };
 
 /**
- * Asigna un hermano a un puesto ES o FS y re-renderiza para actualizar botones de WhatsApp y conteos
+ * Asigna o limpia un hermano en un puesto ES o FS, re-renderiza y guarda en Supabase
  */
-window.asignarHermanoAVPorTipo = function(indexSemana, tipoDia, puestoKey, nombreHermano) {
+window.asignarHermanoAVPorTipo = async function(indexSemana, tipoDia, puestoKey, nombreHermano) {
     if (!window.estadoPlanillaVyMCMes?.existe) return;
     if (window.rolUsuarioActual && window.rolUsuarioActual.startsWith('mensajero_')) {
         return;
@@ -746,8 +751,18 @@ window.asignarHermanoAVPorTipo = function(indexSemana, tipoDia, puestoKey, nombr
         window.programaMesAV[indexSemana][campoPuestos] = {};
     }
 
-    window.programaMesAV[indexSemana][campoPuestos][puestoKey] = nombreHermano || "";
+    const limpio = nombreHermano ? limpiarNombreAV(String(nombreHermano)) : '';
+    if (limpio) {
+        window.programaMesAV[indexSemana][campoPuestos][puestoKey] = limpio;
+    } else {
+        delete window.programaMesAV[indexSemana][campoPuestos][puestoKey];
+    }
+
     window.renderizarPlanillaAV();
+
+    if (typeof window.guardarPlanillaAVEnSupabase === 'function') {
+        await window.guardarPlanillaAVEnSupabase(true);
+    }
 };
 
 /**
@@ -773,13 +788,20 @@ window.guardarPlanillaAVEnSupabase = async function(silencioso = false) {
     const mesClave = obtenerMesActivoPlanillaAV();
     sincronizarControlesMesAV(mesClave);
 
+    const datosNormalizados = (window.programaMesAV || []).map(sem => ({
+        fecha: sem.fecha || '',
+        puestosES: normalizarMapaPuestosAV(sem.puestosES),
+        puestosFS: normalizarMapaPuestosAV(sem.puestosFS)
+    }));
+    window.programaMesAV = datosNormalizados;
+
     const inputTelGrupo = document.getElementById('inputTelGrupoAV');
     const telGrupo = inputTelGrupo ? inputTelGrupo.value.trim() : "";
 
     const payload = {
         congregacion_id: idCongre,
         mes_ano: mesClave,
-        datos: window.programaMesAV,
+        datos: datosNormalizados,
         telefono_grupo: telGrupo,
         updated_at: new Date().toISOString()
     };
