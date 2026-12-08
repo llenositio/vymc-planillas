@@ -139,6 +139,45 @@
             color: #0f172a !important;
         }
 
+        /* ENLACE PÚBLICO AV LIMPIO (SOLO CABECERA CON MES + TABLA, SIN BOTONES NI PANELES EXTRA) */
+        body.enlace-av-limpio { background-color: #ffffff !important; }
+        body.enlace-av-limpio header,
+        body.enlace-av-limpio .no-print,
+        body.enlace-av-limpio #modalLogin,
+        body.enlace-av-limpio .btn-accion-tabla,
+        body.enlace-av-limpio .fa-whatsapp,
+        body.enlace-av-limpio #barraSelectorMesPlanillaAV,
+        body.enlace-av-limpio #sec-av_planilla .grid.grid-cols-1.md\:grid-cols-2,
+        body.enlace-av-limpio #sec-av_planilla button,
+        body.enlace-av-limpio #sec-av_planilla input[id*="Tel"],
+        body.enlace-av-limpio #sec-av_planilla label[for*="Tel"] {
+            display: none !important;
+        }
+        body.enlace-av-limpio #sec-av_planilla > div {
+            box-shadow: none !important;
+            border: none !important;
+            background: #ffffff !important;
+            padding: 8px !important;
+        }
+        body.enlace-av-limpio #contenedorPlanillaAV {
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin-bottom: 0 !important;
+        }
+        body.enlace-av-limpio #sec-av_planilla select {
+            pointer-events: none !important;
+            appearance: none !important;
+            -webkit-appearance: none !important;
+            -moz-appearance: none !important;
+            border: none !important;
+            background: transparent !important;
+            background-image: none !important;
+            padding-right: 4px !important;
+            font-weight: 700 !important;
+            color: #0f172a !important;
+        }
+
         /* IMPRESIÓN A4 REGULADA */
         @media print {
             @page { size: A4 portrait; margin: 5mm 7mm; }
