@@ -26,6 +26,76 @@ function sincronizarTiempoRealPlanilla() {
     }
 }
 
+function normalizarTextoVyMC(valor) {
+    return String(valor ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * Normalizador centralizado de partes de VyMC para evitar criterios dispares
+ * ante ediciones manuales, abreviaturas o errores de tipeo.
+ */
+function detectarTipoParteVyMC(parte = {}, numSalas = 1) {
+    const seccion = normalizarTextoVyMC(parte.seccion || '');
+    const titulo = normalizarTextoVyMC(parte.tit || '');
+    const desc = normalizarTextoVyMC(parte.desc || parte.tipo || parte.detalle || '');
+    const textoCompleto = `${titulo} ${desc}`.trim();
+
+    const esEstudioBiblico =
+        seccion === 'vida' &&
+        (titulo.includes('estudio biblico') || textoCompleto.includes('estudio biblico de la congregacion'));
+
+    let catSelect = 'nvc';
+    if (seccion === 'tesoros') {
+        if (titulo.startsWith('1.')) {
+            catSelect = 'disc';
+        } else if (titulo.startsWith('2.') || textoCompleto.includes('perlas escondidas')) {
+            catSelect = 'perlas';
+        } else if (
+            titulo.startsWith('3.') ||
+            textoCompleto.includes('lectura de la biblia') ||
+            titulo.includes('lectura')
+        ) {
+            catSelect = 'lec';
+        }
+    } else if (seccion === 'maestros') {
+        catSelect = 'smm';
+    } else if (seccion === 'vida') {
+        if (esEstudioBiblico) {
+            catSelect = 'eb';
+        } else if (
+            /\bne+cesidad(?:es)?\s+l[ou]cal(?:es)?\b/.test(textoCompleto) ||
+            /\bnec\.?\s*loc\.?\b/.test(textoCompleto) ||
+            textoCompleto.includes('necesidades locales') ||
+            textoCompleto.includes('necesidades lucales') ||
+            textoCompleto.includes('nec loc') ||
+            textoCompleto.includes('nec. loc')
+        ) {
+            catSelect = 'nvcNL';
+        } else {
+            catSelect = 'nvcC';
+        }
+    }
+
+    const esLecturaBibliaSalas =
+        seccion === 'tesoros' &&
+        (numSalas || 1) > 1 &&
+        (titulo.startsWith('3.') || titulo.includes('lectura'));
+
+    const llevaAyudante = seccion === 'maestros' && !titulo.includes('discurso');
+
+    return {
+        catSelect,
+        esEstudioBiblico,
+        esLecturaBibliaSalas,
+        llevaAyudante
+    };
+}
+
 function limpiarTextoCandidatoEditor(valor) {
     if (!valor || typeof valor !== 'string') return '';
     return valor.split('(')[0].replace(/\s+/g, ' ').trim();
@@ -304,7 +374,7 @@ window.refrescarSelectorMesesTableroVyMC = async function() {
                                 `;
                             }).join('')
                             : `<div class="text-xs text-slate-500 py-4 text-center">
-                                Guardá o escribí un mes/año (ej. <b>DICIEMBRE 2026</b>) para seleccionarlo.
+                                Guardá o seleccioná un mes/año (ej. <b>DICIEMBRE 2026</b>) para mostrarlo.
                                </div>`
                     }
                 </div>
@@ -418,6 +488,9 @@ window.cargarSemanaEnPlanilla = function(idx) {
     if (!Array.isArray(sem.canciones)) sem.canciones = ["", "", ""];
     if (!Array.isArray(sem.partes)) sem.partes = [];
 
+    if (typeof window.sincronizarSelectMesVyMC === 'function') {
+        window.sincronizarSelectMesVyMC();
+    }
     sincronizarTiempoRealPlanilla();
 
     const puedeEditar = puedeEditarPlanillaVyMC();
@@ -509,7 +582,8 @@ window.cargarSemanaEnPlanilla = function(idx) {
     const numSalas = sem.numSalas || 1;
 
     sem.partes.forEach((parte, pIdx) => {
-        const esEstudioBiblico = (parte.seccion === 'vida' && (parte.tit || '').toLowerCase().includes('estudio bíblico'));
+        const { catSelect, esEstudioBiblico, esLecturaBibliaSalas, llevaAyudante } =
+            detectarTipoParteVyMC(parte, numSalas);
 
         // En semana de Visita del Viajante se omite el Estudio Bíblico de la Congregación
         if (sem.tipoSemana === 'viajante' && esEstudioBiblico) {
@@ -592,41 +666,6 @@ window.cargarSemanaEnPlanilla = function(idx) {
             `;
             vidaRenderizado = true;
         }
-
-        // DETERMINAR CATEGORÍA AUTOMÁTICA
-        let catSelect = 'nvc';
-        const tituloParte = parte.tit || '';
-        const descParte = parte.desc || parte.tipo || parte.detalle || '';
-        const textoParteCompleto = `${tituloParte} ${descParte}`.toLowerCase();
-
-        if (parte.seccion === 'tesoros') {
-            if (tituloParte.trim().startsWith('1.')) catSelect = 'disc';
-            else if (tituloParte.trim().startsWith('2.') || textoParteCompleto.includes('perlas escondidas')) catSelect = 'perlas';
-            else if (tituloParte.trim().startsWith('3.') || textoParteCompleto.includes('lectura de la biblia') || tituloParte.toLowerCase().includes('lectura')) catSelect = 'lec';
-        } else if (parte.seccion === 'maestros') {
-            catSelect = 'smm';
-        } else if (parte.seccion === 'vida') {
-            if (esEstudioBiblico) {
-                catSelect = 'eb';
-            } else if (
-                textoParteCompleto.includes('necesidades locales') ||
-                textoParteCompleto.includes('necesidades lucales') ||
-                textoParteCompleto.includes('nec loc') ||
-                textoParteCompleto.includes('nec. loc')
-            ) {
-                catSelect = 'nvcNL';
-            } else {
-                catSelect = 'nvcC';
-            }
-        }
-
-        const esLecturaBibliaSalas = (
-            parte.seccion === 'tesoros' &&
-            numSalas > 1 &&
-            (tituloParte.trim().startsWith('3.') || tituloParte.toLowerCase().includes('lectura'))
-        );
-
-        const llevaAyudante = (parte.seccion === 'maestros' && !tituloParte.toLowerCase().includes('discurso'));
 
         let celdasAsignacionHTML = '';
 
@@ -1112,7 +1151,7 @@ window.agregarParteSeccion = function(seccion) {
 
     if (seccion === 'vida') {
         const idxEstudio = partes.findIndex(p =>
-            p.seccion === 'vida' && (p.tit || '').toLowerCase().includes('estudio bíblico')
+            p.seccion === 'vida' && normalizarTextoVyMC(p.tit || '').includes('estudio biblico')
         );
         if (idxEstudio !== -1) {
             partes.splice(idxEstudio, 0, nueva);
@@ -1189,6 +1228,9 @@ window.resetearPlanillaMes = function() {
 
 window.guardarMesManual = function() {
     if (!puedeEditarPlanillaVyMC()) return;
+    if (typeof window.sincronizarSelectMesVyMC === 'function') {
+        window.sincronizarSelectMesVyMC();
+    }
     const input = document.getElementById('inputNombreMes');
     if (input) window.nombreMesGlobal = input.value.trim().toUpperCase();
     sincronizarTiempoRealPlanilla();
