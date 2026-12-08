@@ -23,6 +23,77 @@ function puedeEditarMatrizAV() {
     return ['super_admin', 'admin_congregacion', 'editor_av'].includes(window.rolUsuarioActual);
 }
 
+function limpiarCelularAV(celularRaw) {
+    if (!celularRaw || celularRaw === 'Sin teléfono') return '';
+    return String(celularRaw).trim();
+}
+
+function construirObjetoHermanoAV(hermanoBase, apt = {}) {
+    const hId = Number(hermanoBase.id ?? hermanoBase.hermano_id);
+    const celLimpio = limpiarCelularAV(hermanoBase.celular ?? hermanoBase.telefono);
+
+    const obj = {
+        hermano_id: hId,
+        id: hId,
+        nombre: hermanoBase.nombre,
+        sexo: hermanoBase.sexo,
+        telefono: celLimpio,
+        celular: celLimpio
+    };
+
+    window.puestosConfigAV.forEach(p => {
+        obj[`${p.key}_es`] = !!apt[`${p.key}_es`];
+        obj[`${p.key}_fs`] = !!apt[`${p.key}_fs`];
+    });
+
+    return obj;
+}
+
+/**
+ * Sincroniza un hermano actualizado por ID en las copias en memoria de AV
+ * sin duplicar datos ni alterar sus aptitudes ya cargadas.
+ */
+window.sincronizarHermanoEnMatrizAV = function(hermanoActualizado) {
+    if (!hermanoActualizado || (hermanoActualizado.id === undefined && hermanoActualizado.hermano_id === undefined)) {
+        return;
+    }
+
+    const hId = Number(hermanoActualizado.id ?? hermanoActualizado.hermano_id);
+    if (Number.isNaN(hId)) return;
+
+    const celLimpio = limpiarCelularAV(hermanoActualizado.celular ?? hermanoActualizado.telefono);
+
+    if (Array.isArray(window.listaHermanosGeneral)) {
+        const idxGral = window.listaHermanosGeneral.findIndex(h => Number(h.id) === hId);
+        if (idxGral !== -1) {
+            window.listaHermanosGeneral[idxGral] = {
+                ...window.listaHermanosGeneral[idxGral],
+                ...hermanoActualizado,
+                id: hId
+            };
+        }
+    }
+
+    if (Array.isArray(window.listaHermanosAV)) {
+        const idxAV = window.listaHermanosAV.findIndex(av => Number(av.hermano_id ?? av.id) === hId);
+        if (idxAV !== -1) {
+            window.listaHermanosAV[idxAV] = {
+                ...window.listaHermanosAV[idxAV],
+                hermano_id: hId,
+                id: hId,
+                nombre: hermanoActualizado.nombre ?? window.listaHermanosAV[idxAV].nombre,
+                sexo: hermanoActualizado.sexo ?? window.listaHermanosAV[idxAV].sexo,
+                telefono: celLimpio,
+                celular: celLimpio
+            };
+        }
+    }
+
+    if (typeof window.renderizarMatrizAV === 'function' && document.getElementById('contenedorMatrizAV')) {
+        window.renderizarMatrizAV();
+    }
+};
+
 /**
  * Carga los elegibles de AV desde Supabase.
  * Carga varones por defecto e incluye a hermanas si están registradas en 'hermanos_av'.
@@ -72,23 +143,7 @@ window.cargarElegiblesAVDesdeSupabase = async function() {
         .map(h => {
             const hId = Number(h.id);
             const apt = mapaAptitudes[hId] || {};
-            const celLimpio = (h.celular && h.celular !== 'Sin teléfono') ? String(h.celular).trim() : '';
-
-            const obj = {
-                hermano_id: hId,
-                id: hId,
-                nombre: h.nombre,
-                sexo: h.sexo,
-                telefono: celLimpio,
-                celular: celLimpio
-            };
-
-            window.puestosConfigAV.forEach(p => {
-                obj[`${p.key}_es`] = !!apt[`${p.key}_es`];
-                obj[`${p.key}_fs`] = !!apt[`${p.key}_fs`];
-            });
-
-            return obj;
+            return construirObjetoHermanoAV(h, apt);
         });
 
     if (typeof window.renderizarMatrizAV === 'function') {
@@ -108,7 +163,7 @@ window.renderizarMatrizAV = function() {
 
     if (puedeEditar) {
         const hermanasDisponibles = (window.listaHermanosGeneral || []).filter(h =>
-            h.sexo === 'M' && !window.listaHermanosAV.some(av => Number(av.hermano_id) === Number(h.id))
+            h.sexo === 'M' && !window.listaHermanosAV.some(av => Number(av.hermano_id ?? av.id) === Number(h.id))
         );
 
         html += `
@@ -177,7 +232,7 @@ window.renderizarMatrizAV = function() {
     (window.listaHermanosAV || []).forEach((h) => {
         const esMujer = h.sexo === 'M';
         const bgFila = esMujer ? 'bg-pink-50/60 hover:bg-pink-100/60' : 'hover:bg-slate-50';
-        const hId = Number(h.hermano_id);
+        const hId = Number(h.hermano_id ?? h.id);
 
         html += `<tr class="${bgFila} transition">`;
         html += `
@@ -240,7 +295,7 @@ window.agregarHermanaAMatrizAV = async function() {
     }
 
     const hermanoId = Number(select.value);
-    if (window.listaHermanosAV.some(av => Number(av.hermano_id) === hermanoId)) {
+    if (window.listaHermanosAV.some(av => Number(av.hermano_id ?? av.id) === hermanoId)) {
         return;
     }
 
@@ -262,22 +317,7 @@ window.agregarHermanaAMatrizAV = async function() {
         }
     }
 
-    const celLimpio = (hermana.celular && hermana.celular !== 'Sin teléfono') ? String(hermana.celular).trim() : '';
-    const nuevoObj = {
-        hermano_id: hermanoId,
-        id: hermanoId,
-        nombre: hermana.nombre,
-        sexo: hermana.sexo,
-        telefono: celLimpio,
-        celular: celLimpio
-    };
-
-    window.puestosConfigAV.forEach(p => {
-        nuevoObj[`${p.key}_es`] = false;
-        nuevoObj[`${p.key}_fs`] = false;
-    });
-
-    window.listaHermanosAV.push(nuevoObj);
+    window.listaHermanosAV.push(construirObjetoHermanoAV(hermana, {}));
     window.renderizarMatrizAV();
 };
 
@@ -303,7 +343,7 @@ window.quitarHermanoDeMatrizAV = async function(hermanoId) {
         }
     }
 
-    window.listaHermanosAV = window.listaHermanosAV.filter(h => Number(h.hermano_id) !== hId);
+    window.listaHermanosAV = window.listaHermanosAV.filter(h => Number(h.hermano_id ?? h.id) !== hId);
     window.renderizarMatrizAV();
 };
 
@@ -395,7 +435,7 @@ window.actualizarAptitudAVInmediata = async function(hermanoId, campo, valor) {
         console.error("Error guardando aptitud AV:", error);
         alert("Error al guardar cambio en Supabase: " + error.message);
     } else {
-        const item = window.listaHermanosAV.find(x => Number(x.hermano_id) === hId);
+        const item = window.listaHermanosAV.find(x => Number(x.hermano_id ?? x.id) === hId);
         if (item) item[campo] = !!valor;
     }
 };
