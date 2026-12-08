@@ -493,15 +493,38 @@
             <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-4 no-print">
                 <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 mb-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
                     <div class="flex items-center gap-3 flex-wrap">
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-sm font-extrabold uppercase text-slate-700">Mes:</span>
-                            <input type="text"
-                                   id="inputNombreMes"
-                                   placeholder="Ej: DICIEMBRE 2026"
-                                   oninput="if(typeof window.actualizarTextoTituloMes === 'function') window.actualizarTextoTituloMes(this.value);"
-                                   onchange="if(typeof window.notificarYGuardarAutosave === 'function') window.notificarYGuardarAutosave();"
-                                   class="bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-black text-sm text-amber-800 uppercase focus:ring-2 focus:ring-amber-500 outline-none w-52"
-                                   value="DICIEMBRE 2026">
+                            <select id="selectMesVyMC"
+                                    aria-label="Seleccionar mes VyMC"
+                                    onchange="if(typeof window.aplicarSelectorMesAnioVyMC === 'function') window.aplicarSelectorMesAnioVyMC();"
+                                    class="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-black text-sm text-amber-800 uppercase focus:ring-2 focus:ring-amber-500 outline-none cursor-pointer">
+                                <option value="ENERO">Enero</option>
+                                <option value="FEBRERO">Febrero</option>
+                                <option value="MARZO">Marzo</option>
+                                <option value="ABRIL">Abril</option>
+                                <option value="MAYO">Mayo</option>
+                                <option value="JUNIO">Junio</option>
+                                <option value="JULIO">Julio</option>
+                                <option value="AGOSTO">Agosto</option>
+                                <option value="SEPTIEMBRE">Septiembre</option>
+                                <option value="OCTUBRE">Octubre</option>
+                                <option value="NOVIEMBRE">Noviembre</option>
+                                <option value="DICIEMBRE" selected>Diciembre</option>
+                            </select>
+                            <select id="selectAnioVyMC"
+                                    aria-label="Seleccionar año VyMC"
+                                    onchange="if(typeof window.aplicarSelectorMesAnioVyMC === 'function') window.aplicarSelectorMesAnioVyMC();"
+                                    class="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-black text-sm text-amber-800 focus:ring-2 focus:ring-amber-500 outline-none cursor-pointer">
+                                <option value="2026" selected>2026</option>
+                                <option value="2027">2027</option>
+                                <option value="2028">2028</option>
+                                <option value="2029">2029</option>
+                                <option value="2030">2030</option>
+                                <option value="2031">2031</option>
+                                <option value="2032">2032</option>
+                            </select>
+                            <input type="hidden" id="inputNombreMes" value="DICIEMBRE 2026">
                         </div>
 
                         <div class="flex items-center gap-2 bg-emerald-50 border border-emerald-300 px-3 py-1.5 rounded-lg shadow-sm">
@@ -939,5 +962,143 @@
 
     <!-- HUB, ANUNCIOS Y PUENTE CON MÓDULO TERRITORIOS -->
     <script type="module" src="js/hub.js"></script>
+
+    <script>
+        (function() {
+            const MESES_CANONICOS = [
+                'ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO',
+                'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'
+            ];
+            const MAPA_MESES = {
+                ENERO: 'ENERO', ENE: 'ENERO',
+                FEBRERO: 'FEBRERO', FEB: 'FEBRERO',
+                MARZO: 'MARZO', MAR: 'MARZO',
+                ABRIL: 'ABRIL', ABR: 'ABRIL',
+                MAYO: 'MAYO', MAY: 'MAYO',
+                JUNIO: 'JUNIO', JUN: 'JUNIO',
+                JULIO: 'JULIO', JUL: 'JULIO',
+                AGOSTO: 'AGOSTO', AGO: 'AGOSTO',
+                SEPTIEMBRE: 'SEPTIEMBRE', SETIEMBRE: 'SEPTIEMBRE',
+                SEP: 'SEPTIEMBRE', SEPT: 'SEPTIEMBRE', SET: 'SEPTIEMBRE',
+                OCTUBRE: 'OCTUBRE', OCT: 'OCTUBRE',
+                NOVIEMBRE: 'NOVIEMBRE', NOV: 'NOVIEMBRE',
+                DICIEMBRE: 'DICIEMBRE', DIC: 'DICIEMBRE'
+            };
+
+            function limpiarToken(str) {
+                return String(str || '')
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]/g, '');
+            }
+
+            function parsearMesYAnio(texto) {
+                const raw = String(texto || '').trim();
+                const anioMatch = raw.match(/\b(20\d{2})\b/);
+                const anio = anioMatch ? anioMatch[1] : String(Math.max(new Date().getFullYear(), 2026));
+                const sinAnio = raw.replace(/\b20\d{2}\b/g, ' ').trim();
+                const tokens = sinAnio.split(/[\s/\-_.,]+/).filter(Boolean);
+
+                let mes = '';
+                for (const tk of tokens) {
+                    const clave = limpiarToken(tk);
+                    if (MAPA_MESES[clave]) {
+                        mes = MAPA_MESES[clave];
+                        break;
+                    }
+                }
+                if (!mes) {
+                    const claveCompleta = limpiarToken(sinAnio);
+                    if (MAPA_MESES[claveCompleta]) mes = MAPA_MESES[claveCompleta];
+                }
+                return { mes: mes || 'DICIEMBRE', anio };
+            }
+
+            function extenderSelectsAnioHasta2032() {
+                const anioInicio = Math.min(new Date().getFullYear(), 2026);
+                const anioFin = Math.max(new Date().getFullYear() + 2, 2032);
+                document.querySelectorAll('select').forEach((sel) => {
+                    const ident = `${sel.id || ''} ${sel.name || ''}`.toLowerCase();
+                    if (!ident.includes('anio') && !ident.includes('año') && !ident.includes('year')) return;
+                    const actual = sel.value;
+                    const existentes = new Set(Array.from(sel.options).map((o) => String(o.value)));
+                    for (let y = anioInicio; y <= anioFin; y++) {
+                        const yStr = String(y);
+                        if (!existentes.has(yStr)) {
+                            const opt = document.createElement('option');
+                            opt.value = yStr;
+                            opt.textContent = yStr;
+                            sel.appendChild(opt);
+                        }
+                    }
+                    if (actual) sel.value = actual;
+                });
+            }
+
+            window.sincronizarSelectMesVyMC = function(valorExterno) {
+                const selMes = document.getElementById('selectMesVyMC');
+                const selAnio = document.getElementById('selectAnioVyMC');
+                const inputHidden = document.getElementById('inputNombreMes');
+                if (!selMes || !selAnio || !inputHidden) return;
+
+                const fuente = valorExterno ?? inputHidden.value ?? window.nombreMesGlobal ?? 'DICIEMBRE 2026';
+                const { mes, anio } = parsearMesYAnio(fuente);
+
+                if (Array.from(selAnio.options).some((o) => o.value === anio)) {
+                    selAnio.value = anio;
+                }
+                if (MESES_CANONICOS.includes(mes)) {
+                    selMes.value = mes;
+                }
+
+                const combinado = `${selMes.value} ${selAnio.value}`.trim();
+                inputHidden.value = combinado;
+                window.nombreMesGlobal = combinado;
+                if (typeof window.actualizarTextoTituloMes === 'function') {
+                    window.actualizarTextoTituloMes(combinado);
+                }
+            };
+
+            window.aplicarSelectorMesAnioVyMC = function() {
+                const selMes = document.getElementById('selectMesVyMC');
+                const selAnio = document.getElementById('selectAnioVyMC');
+                const inputHidden = document.getElementById('inputNombreMes');
+                if (!selMes || !selAnio || !inputHidden) return;
+
+                const combinado = `${selMes.value} ${selAnio.value}`.trim().toUpperCase();
+                inputHidden.value = combinado;
+                window.nombreMesGlobal = combinado;
+                if (typeof window.actualizarTextoTituloMes === 'function') {
+                    window.actualizarTextoTituloMes(combinado);
+                }
+                if (typeof window.notificarYGuardarAutosave === 'function') {
+                    window.notificarYGuardarAutosave();
+                }
+            };
+
+            document.addEventListener('DOMContentLoaded', () => {
+                extenderSelectsAnioHasta2032();
+                window.sincronizarSelectMesVyMC();
+
+                const inputHidden = document.getElementById('inputNombreMes');
+                if (inputHidden) {
+                    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                    if (desc && desc.set) {
+                        Object.defineProperty(inputHidden, 'value', {
+                            get() { return desc.get.call(this); },
+                            set(v) {
+                                desc.set.call(this, v);
+                                window.sincronizarSelectMesVyMC(v);
+                            }
+                        });
+                    }
+                }
+
+                const obs = new MutationObserver(() => extenderSelectsAnioHasta2032());
+                obs.observe(document.body, { childList: true, subtree: true });
+            });
+        })();
+    </script>
 </body>
 </html>
