@@ -48,6 +48,9 @@ let terrDataLoadedForCong = null;
 let gpsWatchId = null;
 let canalRealtimeAnunciosVyMC = null;
 let canalRealtimeAnunciosVyMCCongId = null;
+let canalRealtimeAV = null;
+let canalRealtimeAVCongId = null;
+let intervaloSyncAV = null;
 let enlaceInicialProcesado = false;
 let entradaPorEnlaceSinSesion = false;
 
@@ -215,6 +218,105 @@ function leerParametrosEnlace() {
     };
 }
 
+function actualizarEncabezadoMesAV() {
+    const secAv = document.getElementById('sec-av_planilla');
+    if (!secAv) return;
+    const h2 = secAv.querySelector('h2');
+    if (!h2) return;
+
+    const mesTexto = String(window.nombreMesGlobal || leerParametrosEnlace().m || '').trim().toUpperCase();
+    let badgeMes = document.getElementById('badgeMesPlanillaAV');
+    if (!badgeMes) {
+        badgeMes = document.createElement('span');
+        badgeMes.id = 'badgeMesPlanillaAV';
+        badgeMes.className = 'ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black uppercase bg-amber-100 text-amber-900 border border-amber-300';
+        h2.appendChild(badgeMes);
+    }
+
+    if (mesTexto) {
+        badgeMes.textContent = mesTexto;
+        badgeMes.classList.remove('hidden');
+    } else {
+        badgeMes.textContent = '';
+        badgeMes.classList.add('hidden');
+    }
+}
+
+async function refrescarDatosPlanillaAV({ silencioso = false } = {}) {
+    if (pestañaActiva !== 'av_planilla') return;
+    actualizarEncabezadoMesAV();
+
+    try {
+        if (typeof window.cargarAusenciasDesdeSupabase === 'function') {
+            await window.cargarAusenciasDesdeSupabase();
+        }
+        if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') {
+            await window.cargarPlanillaAVDesdeSupabase();
+        } else if (typeof window.renderizarPlanillaAV === 'function') {
+            window.renderizarPlanillaAV();
+        }
+        actualizarEncabezadoMesAV();
+    } catch (err) {
+        if (!silencioso) {
+            console.warn('Error al refrescar planilla AV:', err?.message || err);
+        }
+    }
+}
+
+function suscribirRealtimeAV(congId) {
+    const sb = getSupabaseClient();
+    if (!sb || typeof sb.channel !== 'function' || !congId) return;
+    if (canalRealtimeAV && String(canalRealtimeAVCongId) === String(congId)) {
+        return;
+    }
+
+    if (canalRealtimeAV) {
+        sb.removeChannel(canalRealtimeAV);
+        canalRealtimeAV = null;
+        canalRealtimeAVCongId = null;
+    }
+
+    const onCambioAV = async () => {
+        if (pestañaActiva !== 'av_planilla') return;
+        const congActual = obtenerCongregacionId();
+        if (congActual && String(congActual) === String(congId)) {
+            await refrescarDatosPlanillaAV({ silencioso: true });
+        }
+    };
+
+    canalRealtimeAVCongId = congId;
+    canalRealtimeAV = sb
+        .channel(`planilla-av-live-${congId}`)
+        .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'planillas_av', filter: `congregacion_id=eq.${congId}` },
+            onCambioAV
+        )
+        .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'av_planilla', filter: `congregacion_id=eq.${congId}` },
+            onCambioAV
+        )
+        .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'av_planillas', filter: `congregacion_id=eq.${congId}` },
+            onCambioAV
+        )
+        .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'av_asignaciones', filter: `congregacion_id=eq.${congId}` },
+            onCambioAV
+        )
+        .subscribe();
+
+    if (intervaloSyncAV) clearInterval(intervaloSyncAV);
+    intervaloSyncAV = setInterval(() => {
+        if (pestañaActiva === 'av_planilla' && document.visibilityState === 'visible') {
+            refrescarDatosPlanillaAV({ silencioso: true });
+        }
+    }, 10000);
+}
+
 async function resolverCongregacionDesdeParametro(paramC) {
     const sb = getSupabaseClient();
     if (!paramC) return null;
@@ -257,8 +359,9 @@ async function abrirVistaDesdeEnlaceSinSesion() {
 
     window.ocultarModalLogin();
 
-    if (info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla') {
-        document.body.classList.add('modo-publico');
+    const esVistaAV = info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla' || (!info.v && (info.c || info.m));
+    if (esVistaAV && !tieneSesionActiva()) {
+        document.body.classList.add('enlace-av-limpio');
     }
 
     if (info.m) {
@@ -591,7 +694,9 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
 
     moduloActivo = modulo;
     const header = document.getElementById('appHeader');
-    if (header) header.classList.remove('hidden');
+    if (header && !document.body.classList.contains('enlace-av-limpio')) {
+        header.classList.remove('hidden');
+    }
 
     if (modulo === 'anuncios') {
         await window.cambiarPestaña('anuncios');
@@ -710,14 +815,9 @@ window.cambiarPestaña = async function (pestaña) {
             window.renderizarMatrizAV();
         }
     } else if (pestaña === 'av_planilla') {
-        if (typeof window.cargarAusenciasDesdeSupabase === 'function') {
-            await window.cargarAusenciasDesdeSupabase();
-        }
-        if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') {
-            await window.cargarPlanillaAVDesdeSupabase();
-        } else if (typeof window.renderizarPlanillaAV === 'function') {
-            window.renderizarPlanillaAV();
-        }
+        const congId = obtenerCongregacionId();
+        if (congId) suscribirRealtimeAV(congId);
+        await refrescarDatosPlanillaAV({ silencioso: true });
     }
 
     if (pestaña.startsWith('terr_')) {
@@ -1210,7 +1310,7 @@ window.mostrarModalLogin = function (modo = 'google') {
 
 window.onSesionListaParaHub = async function () {
     entradaPorEnlaceSinSesion = false;
-    document.body.classList.remove('modo-publico');
+    document.body.classList.remove('modo-publico', 'enlace-av-limpio');
     terrDataLoadedForCong = null;
     await asegurarPrimeraCongregacionSiSuperAdmin();
     sincronizarEstadoTerritorios();
@@ -1290,7 +1390,7 @@ document.addEventListener('DOMContentLoaded', () => {
             window.irAlHub();
         } else if (pestañaActiva === 'anuncios') {
             window.cargarAnunciosCongregacion?.();
-        } else if (moduloActivo === 'territorios') {
+        } else if (pestañaActiva === 'territorios') {
             window.cambiarPestaña(pestañaActiva);
         } else {
             actualizarSubnavegacion();
