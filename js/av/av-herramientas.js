@@ -40,34 +40,39 @@ window.renderizarTablaResumenAV = function() {
     if (!contenedor) return;
 
     const conteo = {};
+    const clavesActivas = new Set(
+        (Array.isArray(window.puestosConfigAV) ? window.puestosConfigAV : [])
+            .map(p => p && p.key)
+            .filter(Boolean)
+    );
+
+    const acumularPuestos = (mapa, tipo) => {
+        if (!mapa || typeof mapa !== 'object') return;
+        Object.entries(mapa).forEach(([clavePuesto, nombre]) => {
+            if (clavesActivas.size > 0 && !clavesActivas.has(clavePuesto)) return;
+            const limpio = nombre
+                ? String(nombre).split('(')[0].replace(/\s+/g, ' ').trim()
+                : '';
+            if (limpio && !limpio.startsWith('--')) {
+                if (!conteo[limpio]) conteo[limpio] = { es: 0, fs: 0, total: 0 };
+                if (tipo === 'ES') conteo[limpio].es++;
+                if (tipo === 'FS') conteo[limpio].fs++;
+                conteo[limpio].total++;
+            }
+        });
+    };
 
     (window.programaMesAV || []).forEach(sem => {
-        const puestosES = sem.puestosES || {};
-        const puestosFS = sem.puestosFS || {};
-
-        Object.values(puestosES).forEach(nombre => {
-            if (nombre && nombre.trim()) {
-                const key = nombre.trim();
-                if (!conteo[key]) conteo[key] = { es: 0, fs: 0, total: 0 };
-                conteo[key].es++;
-                conteo[key].total++;
-            }
-        });
-
-        Object.values(puestosFS).forEach(nombre => {
-            if (nombre && nombre.trim()) {
-                const key = nombre.trim();
-                if (!conteo[key]) conteo[key] = { es: 0, fs: 0, total: 0 };
-                conteo[key].fs++;
-                conteo[key].total++;
-            }
-        });
+        acumularPuestos(sem.puestosES, 'ES');
+        acumularPuestos(sem.puestosFS, 'FS');
     });
 
-    const listaOrdenada = Object.entries(conteo).sort((a, b) => {
-        if (b[1].total !== a[1].total) return b[1].total - a[1].total;
-        return a[0].localeCompare(b[0]);
-    });
+    const listaOrdenada = Object.entries(conteo)
+        .filter(([, stats]) => stats.total > 0)
+        .sort((a, b) => {
+            if (b[1].total !== a[1].total) return b[1].total - a[1].total;
+            return a[0].localeCompare(b[0], 'es');
+        });
 
     let html = `
         <div class="bg-emerald-50 border border-emerald-300 rounded-lg p-3 shadow-sm">
