@@ -23,6 +23,169 @@ function parsearDatosPlanillaSeguro(datosRaw) {
     return datosRaw;
 }
 
+function limpiarTextoBaseHermano(valor) {
+    if (!valor || typeof valor !== 'string') return '';
+    return valor.split('(')[0].replace(/\s+/g, ' ').trim();
+}
+
+function esMarcadorVacioAsignacion(textoLimpio) {
+    if (!textoLimpio) return true;
+    const upper = textoLimpio.toUpperCase();
+    return (
+        textoLimpio.startsWith('--') ||
+        upper.includes('ELEGIR') ||
+        upper.includes('ASIGNAR')
+    );
+}
+
+/**
+ * Busca un hermano de la congregación por ID o por nombre exacto/normalizado
+ * para anclar el cruce a su ID único cuando existe.
+ */
+function resolverHermanoPorReferencia(ref) {
+    const lista = Array.isArray(window.listaHermanos) ? window.listaHermanos : [];
+    if (lista.length === 0 || ref === null || ref === undefined) return null;
+
+    if (typeof ref === 'object') {
+        const idObj = ref.hermano_id ?? ref.id;
+        if (idObj !== null && idObj !== undefined && idObj !== '') {
+            const porId = lista.find((h) => String(h.id) === String(idObj));
+            if (porId) return porId;
+        }
+        const nomObj = limpiarTextoBaseHermano(ref.nombre || '');
+        if (nomObj && !esMarcadorVacioAsignacion(nomObj)) {
+            const target = nomObj.toLowerCase();
+            return lista.find((h) => limpiarTextoBaseHermano(h.nombre || '').toLowerCase() === target) || null;
+        }
+        return null;
+    }
+
+    if (typeof ref === 'number') {
+        return lista.find((h) => String(h.id) === String(ref)) || null;
+    }
+
+    const limpio = limpiarTextoBaseHermano(String(ref));
+    if (!limpio || esMarcadorVacioAsignacion(limpio)) return null;
+
+    const porIdExacto = lista.find((h) => String(h.id) === limpio);
+    if (porIdExacto) return porIdExacto;
+
+    const target = limpio.toLowerCase();
+    return lista.find((h) => limpiarTextoBaseHermano(h.nombre || '').toLowerCase() === target) || null;
+}
+
+/**
+ * Clave canónica para agrupar historial y parejas:
+ * - Si el hermano existe en window.listaHermanos, usa "id:<id>" para que los cambios
+ *   de nombre/tilde en la matriz no partan el historial.
+ * - Si no está en la lista (por ejemplo un viajante o texto libre), usa "nom:<nombre>".
+ */
+function obtenerClaveCanonHermano(ref) {
+    const hermano = resolverHermanoPorReferencia(ref);
+    if (hermano && hermano.id !== null && hermano.id !== undefined && hermano.id !== '') {
+        return `id:${String(hermano.id)}`;
+    }
+    const limpio = typeof ref === 'object'
+        ? limpiarTextoBaseHermano(ref?.nombre || '')
+        : limpiarTextoBaseHermano(String(ref ?? ''));
+    if (!limpio || esMarcadorVacioAsignacion(limpio)) return '';
+    return `nom:${limpio.toLowerCase()}`;
+}
+
+/**
+ * Aplica un cambio de nombre de un hermano en las estructuras cargadas en memoria
+ * (planilla activa, historial en memoria y matriz AV si existe) sin perder su ID.
+ */
+window.aplicarCambioNombreHermanoEnCascada = function(hermanoId, nombreAnterior, nombreNuevo) {
+    const nuevoLimpio = String(nombreNuevo ?? '').replace(/\s+/g, ' ').trim();
+    const anteriorLimpio = String(nombreAnterior ?? '').replace(/\s+/g, ' ').trim();
+    if (!nuevoLimpio) return;
+
+    const lista = Array.isArray(window.listaHermanos) ? window.listaHermanos : [];
+    const hermano = lista.find((h) => String(h.id) === String(hermanoId));
+    const anteriorCanon = limpiarTextoBaseHermano(anteriorLimpio || hermano?.nombre || '').toLowerCase();
+
+    if (hermano) {
+        hermano.nombre = nuevoLimpio;
+    }
+
+    const coincideConHermano = (valorTexto) => {
+        const limpio = limpiarTextoBaseHermano(String(valorTexto ?? ''));
+        if (!limpio || esMarcadorVacioAsignacion(limpio)) return false;
+        const resolved = resolverHermanoPorReferencia(limpio);
+        if (resolved && hermanoId !== null && hermanoId !== undefined && String(resolved.id) === String(hermanoId)) {
+            return true;
+        }
+        return Boolean(anteriorCanon && limpio.toLowerCase() === anteriorCanon);
+    };
+
+    const reemplazarEnSemana = (sem) => {
+        if (!sem || typeof sem !== 'object') return;
+        const camposSemana = [
+            'presidencia', 'oracionIni', 'repaso', 'oracionFin',
+            'domPresi', 'domLector', 'asigConductorAtalaya', 'asigOracionDomFin'
+        ];
+        camposSemana.forEach((campo) => {
+            if (typeof sem[campo] === 'string' && coincideConHermano(sem[campo])) {
+                sem[campo] = nuevoLimpio;
+            }
+        });
+
+        if (Array.isArray(sem.partes)) {
+            const camposParte = ['asig', 'asigAyudante', 'asigB', 'asigBAyudante', 'asigC', 'asigCAyudante'];
+            sem.partes.forEach((p) => {
+                if (!p || typeof p !== 'object') return;
+                camposParte.forEach((cp) => {
+                    if (typeof p[cp] === 'string' && coincideConHermano(p[cp])) {
+                        p[cp] = nuevoLimpio;
+                    }
+                });
+            });
+        }
+    };
+
+    if (Array.isArray(window.programaMes)) {
+        window.programaMes.forEach(reemplazarEnSemana);
+    }
+
+    if (Array.isArray(window.programaMesAV)) {
+        window.programaMesAV.forEach((semAV) => {
+            if (!semAV || typeof semAV !== 'object') return;
+            ['puestosES', 'puestosFS'].forEach((campoPuestos) => {
+                const mapaPuestos = semAV[campoPuestos];
+                if (mapaPuestos && typeof mapaPuestos === 'object') {
+                    Object.keys(mapaPuestos).forEach((k) => {
+                        if (typeof mapaPuestos[k] === 'string' && coincideConHermano(mapaPuestos[k])) {
+                            mapaPuestos[k] = nuevoLimpio;
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    if (Array.isArray(window.listaHermanosAV)) {
+        window.listaHermanosAV.forEach((hAV) => {
+            const idAV = hAV.hermano_id ?? hAV.id;
+            if ((hermanoId !== null && hermanoId !== undefined && String(idAV) === String(hermanoId)) || coincideConHermano(hAV.nombre)) {
+                hAV.nombre = nuevoLimpio;
+            }
+        });
+    }
+
+    window.recalcularHistorialEnTiempoReal(true);
+
+    if (typeof window.cargarSemanaEnPlanilla === 'function' && typeof window.semanaActivaIdx === 'number') {
+        window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
+    }
+    if (typeof window.renderizarPlanillaAV === 'function' && document.getElementById('contenedorPlanillaAV')) {
+        window.renderizarPlanillaAV();
+    }
+    if (typeof window.renderizarMatrizAV === 'function' && document.getElementById('contenedorMatrizAV')) {
+        window.renderizarMatrizAV();
+    }
+};
+
 /**
  * Convierte "NOVIEMBRE 2026" (o "11/2026") a un entero YYYYMM comparable (ej: 202611)
  */
@@ -119,27 +282,17 @@ function obtenerPlanillasCombinadasTiempoReal() {
 /**
  * Procesa las planillas (en tiempo real, opcionalmente filtradas por rango YYYYMM)
  * y construye:
- * 1. Mapa exacto por hermano y rol/tema específico
+ * 1. Mapa exacto por hermano (anclado a ID cuando existe) y rol/tema específico
  * 2. Mapa simétrico de parejas (titular/estudiante <-> ayudante por sala)
  */
 window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null) {
     const mapa = {};
     const parejasMapa = {};
 
-    const limpiarNombreHist = (nombreRaw) => {
-        if (!nombreRaw || typeof nombreRaw !== 'string') return '';
-        const nombreLimpio = nombreRaw.split('(')[0].trim();
-        if (!nombreLimpio || nombreLimpio.startsWith('--') || nombreLimpio.includes('ELEGIR') || nombreLimpio.includes('ASIGNAR')) {
-            return '';
-        }
-        return nombreLimpio;
-    };
-
     const registrar = (nombreRaw, rol, ordenTiempo, etiquetaMes) => {
-        const nombreLimpio = limpiarNombreHist(nombreRaw);
-        if (!nombreLimpio) return;
+        const key = obtenerClaveCanonHermano(nombreRaw);
+        if (!key) return;
 
-        const key = nombreLimpio.toLowerCase();
         if (!mapa[key]) mapa[key] = {};
         if (!mapa[key][rol]) {
             mapa[key][rol] = { count: 0, lastOrder: -1, lastMes: '' };
@@ -153,15 +306,15 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
     };
 
     const registrarPareja = (nombreA, nombreB) => {
-        const limA = limpiarNombreHist(nombreA).toLowerCase();
-        const limB = limpiarNombreHist(nombreB).toLowerCase();
-        if (!limA || !limB || limA === limB) return;
+        const keyA = obtenerClaveCanonHermano(nombreA);
+        const keyB = obtenerClaveCanonHermano(nombreB);
+        if (!keyA || !keyB || keyA === keyB) return;
 
-        if (!parejasMapa[limA]) parejasMapa[limA] = {};
-        if (!parejasMapa[limB]) parejasMapa[limB] = {};
+        if (!parejasMapa[keyA]) parejasMapa[keyA] = {};
+        if (!parejasMapa[keyB]) parejasMapa[keyB] = {};
 
-        parejasMapa[limA][limB] = (parejasMapa[limA][limB] || 0) + 1;
-        parejasMapa[limB][limA] = (parejasMapa[limB][limA] || 0) + 1;
+        parejasMapa[keyA][keyB] = (parejasMapa[keyA][keyB] || 0) + 1;
+        parejasMapa[keyB][keyA] = (parejasMapa[keyB][keyA] || 0) + 1;
     };
 
     let ordenGlobal = 0;
@@ -195,13 +348,13 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
             if (!sem || sem.tipoSemana === 'asamblea' || sem.tipoSemana === 'conmemoracion') return;
             ordenGlobal++;
 
-            const nomPresi = limpiarNombreHist(sem.presidencia).toLowerCase();
-            const nomRepaso = limpiarNombreHist(sem.repaso).toLowerCase();
+            const keyPresi = obtenerClaveCanonHermano(sem.presidencia);
+            const keyRepaso = obtenerClaveCanonHermano(sem.repaso);
 
             if (sem.presidencia) {
                 registrar(sem.presidencia, 'presi', ordenGlobal, mesLabel);
             }
-            if (sem.repaso && (!nomPresi || nomRepaso !== nomPresi)) {
+            if (sem.repaso && (!keyPresi || keyRepaso !== keyPresi)) {
                 registrar(sem.repaso, 'presi', ordenGlobal, mesLabel);
             }
 
@@ -278,8 +431,8 @@ window.procesarHistorialAsignaciones = function(desdeNum = null, hastaNum = null
  * Devuelve cuántas veces hicieron pareja dos hermanos dentro del período activo
  */
 window.obtenerVecesPareja = function(nombreA, nombreB) {
-    const kA = String(nombreA || '').split('(')[0].trim().toLowerCase();
-    const kB = String(nombreB || '').split('(')[0].trim().toLowerCase();
+    const kA = obtenerClaveCanonHermano(nombreA);
+    const kB = obtenerClaveCanonHermano(nombreB);
     if (!kA || !kB || kA === kB) return 0;
 
     const mapaParejas = window.parejasPorHermano || {};
@@ -328,8 +481,8 @@ window.obtenerSugeridosPorRol = function(rol, listaAptos) {
     const rolBuscado = aliasRol[rol] || rol;
 
     return [...listaAptos].sort((a, b) => {
-        const keyA = (a.nombre || '').trim().toLowerCase();
-        const keyB = (b.nombre || '').trim().toLowerCase();
+        const keyA = obtenerClaveCanonHermano(a);
+        const keyB = obtenerClaveCanonHermano(b);
 
         const infoA = (mapa[keyA] && mapa[keyA][rolBuscado]) ? mapa[keyA][rolBuscado] : { count: 0, lastOrder: -1 };
         const infoB = (mapa[keyB] && mapa[keyB][rolBuscado]) ? mapa[keyB][rolBuscado] : { count: 0, lastOrder: -1 };
@@ -631,7 +784,7 @@ window.renderizarTablaHistorial = async function(recargarBD = true) {
         `;
 
         lista.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')).forEach(h => {
-            const k = (h.nombre || '').trim().toLowerCase();
+            const k = obtenerClaveCanonHermano(h);
             const hData = mapaHist[k] || {};
 
             const cPresiES = hData.presi ? hData.presi.count : 0;
