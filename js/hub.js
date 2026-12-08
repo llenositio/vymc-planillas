@@ -219,26 +219,9 @@ function leerParametrosEnlace() {
 }
 
 function actualizarEncabezadoMesAV() {
-    const secAv = document.getElementById('sec-av_planilla');
-    if (!secAv) return;
-    const h2 = secAv.querySelector('h2');
-    if (!h2) return;
-
-    const mesTexto = String(window.nombreMesGlobal || leerParametrosEnlace().m || '').trim().toUpperCase();
-    let badgeMes = document.getElementById('badgeMesPlanillaAV');
-    if (!badgeMes) {
-        badgeMes = document.createElement('span');
-        badgeMes.id = 'badgeMesPlanillaAV';
-        badgeMes.className = 'ml-2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black uppercase bg-amber-100 text-amber-900 border border-amber-300';
-        h2.appendChild(badgeMes);
-    }
-
-    if (mesTexto) {
-        badgeMes.textContent = mesTexto;
-        badgeMes.classList.remove('hidden');
-    } else {
-        badgeMes.textContent = '';
-        badgeMes.classList.add('hidden');
+    const badgeMes = document.getElementById('badgeMesPlanillaAV');
+    if (badgeMes) {
+        badgeMes.remove();
     }
 }
 
