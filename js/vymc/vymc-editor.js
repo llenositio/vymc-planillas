@@ -26,6 +26,42 @@ function sincronizarTiempoRealPlanilla() {
     }
 }
 
+function limpiarTextoCandidatoEditor(valor) {
+    if (!valor || typeof valor !== 'string') return '';
+    return valor.split('(')[0].replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Resuelve la identidad canónica de una asignación (por ID de hermano en window.listaHermanos
+ * si existe, o por texto normalizado si es un nombre libre / viajante) para evitar
+ * desfasajes cuando se edita el nombre de un hermano.
+ */
+function obtenerClaveIdentidadAsignacion(valor) {
+    const limpio = limpiarTextoCandidatoEditor(String(valor ?? ''));
+    if (!limpio) return '';
+
+    const upper = limpio.toUpperCase();
+    if (limpio.startsWith('--') || upper.includes('ELEGIR') || upper.includes('ASIGNAR')) {
+        return '';
+    }
+
+    const lista = Array.isArray(window.listaHermanos) ? window.listaHermanos : [];
+    const porId = lista.find((h) => h && h.id !== undefined && h.id !== null && String(h.id) === limpio);
+    if (porId) {
+        return `id:${String(porId.id)}`;
+    }
+
+    const target = limpio.toLowerCase();
+    const porNombre = lista.find(
+        (h) => h && limpiarTextoCandidatoEditor(h.nombre || '').toLowerCase() === target
+    );
+    if (porNombre && porNombre.id !== undefined && porNombre.id !== null) {
+        return `id:${String(porNombre.id)}`;
+    }
+
+    return `nom:${target}`;
+}
+
 function obtenerValorAsignacionPorId(sem, idSelect) {
     if (!sem) return '';
     if (idSelect === 'sel-presidencia') return sem.presidencia || '';
@@ -73,9 +109,9 @@ function esRolAgrupadoPresidencia(idSelect) {
 }
 
 function duplicadoEnMismaParte(sem, idSelectExcluido, candidato) {
-    const target = String(candidato ?? '').trim().toLowerCase();
+    const claveCandidata = obtenerClaveIdentidadAsignacion(candidato);
     const parteIdx = extraerIndiceParteDeSelect(idSelectExcluido);
-    if (!sem || !target || parteIdx === null) return false;
+    if (!sem || !claveCandidata || parteIdx === null) return false;
 
     const p = sem.partes?.[parteIdx];
     if (!p) return false;
@@ -90,14 +126,14 @@ function duplicadoEnMismaParte(sem, idSelectExcluido, candidato) {
     ];
 
     return slotsMismaParte.some(
-        (s) => s.id !== idSelectExcluido && String(s.val ?? '').trim().toLowerCase() === target
+        (s) => s.id !== idSelectExcluido && obtenerClaveIdentidadAsignacion(s.val) === claveCandidata
     );
 }
 
 function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
-    const target = String(candidato ?? '').trim().toLowerCase();
+    const claveCandidata = obtenerClaveIdentidadAsignacion(candidato);
     const parteIdxActual = extraerIndiceParteDeSelect(idSelectExcluido);
-    if (!sem || !target) return false;
+    if (!sem || !claveCandidata) return false;
 
     const mismoGrupoPresidencia = (idSlot) =>
         esRolAgrupadoPresidencia(idSelectExcluido) && esRolAgrupadoPresidencia(idSlot);
@@ -118,7 +154,7 @@ function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
             (s) =>
                 s.id !== idSelectExcluido &&
                 !mismoGrupoPresidencia(s.id) &&
-                String(s.val ?? '').trim().toLowerCase() === target
+                obtenerClaveIdentidadAsignacion(s.val) === claveCandidata
         )
     ) {
         return true;
@@ -127,7 +163,7 @@ function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
     return (sem.partes || []).some((p, idx) => {
         if (!p || idx === parteIdxActual) return false;
         const vals = [p.asig, p.asigAyudante, p.asigB, p.asigBAyudante, p.asigC, p.asigCAyudante];
-        return vals.some((v) => String(v ?? '').trim().toLowerCase() === target);
+        return vals.some((v) => obtenerClaveIdentidadAsignacion(v) === claveCandidata);
     });
 }
 
