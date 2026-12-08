@@ -48,6 +48,8 @@ let terrDataLoadedForCong = null;
 let gpsWatchId = null;
 let canalRealtimeAnunciosVyMC = null;
 let canalRealtimeAnunciosVyMCCongId = null;
+let enlaceInicialProcesado = false;
+let entradaPorEnlaceSinSesion = false;
 
 function escapeHtmlFallback(str) {
     return String(str ?? '')
@@ -136,14 +138,21 @@ function mostrarAviso(msg, tipo = 'info') {
     }
 }
 
+function tieneSesionActiva() {
+    return Boolean(window.rolUsuarioActual || window.perfilUsuarioActual || window.usuarioActual);
+}
+
 function obtenerRol() {
-    return (
-        window.rolUsuarioActual ||
-        window.perfilUsuarioActual?.role ||
-        window.perfilUsuarioActual?.rol ||
-        terrModulos?.terrState?.profile?.role ||
-        'publicador'
-    );
+    if (tieneSesionActiva()) {
+        return (
+            window.rolUsuarioActual ||
+            window.perfilUsuarioActual?.role ||
+            window.perfilUsuarioActual?.rol ||
+            terrModulos?.terrState?.profile?.role ||
+            'publicador'
+        );
+    }
+    return 'mensajero_acomodador';
 }
 
 function esSuperAdmin() {
@@ -175,10 +184,140 @@ function getSupabaseClient() {
     return window.supabaseClient || window.supabase || window.db || null;
 }
 
+function normalizarTextoComparacion(texto) {
+    return String(texto ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+function normalizarMesParametro(mesParam) {
+    if (!mesParam) return '';
+    return decodeURIComponent(String(mesParam))
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toUpperCase();
+}
+
+function leerParametrosEnlace() {
+    const params = new URLSearchParams(window.location.search || '');
+    const c = (params.get('c') || '').trim();
+    const m = normalizarMesParametro(params.get('m') || '');
+    const v = (params.get('v') || '').trim().toLowerCase();
+    return {
+        c,
+        m,
+        v,
+        tieneParametros: Boolean(c || m || v)
+    };
+}
+
+async function resolverCongregacionDesdeParametro(paramC) {
+    const sb = getSupabaseClient();
+    if (!paramC) return null;
+
+    if (sb && typeof sb.from === 'function') {
+        try {
+            const { data: congs, error } = await sb
+                .from('congregaciones')
+                .select('*');
+
+            if (!error && Array.isArray(congs) && congs.length > 0) {
+                const targetNorm = normalizarTextoComparacion(paramC);
+                const match = congs.find((item) => {
+                    if (!item) return false;
+                    if (String(item.id || '') === paramC) return true;
+                    const campos = [item.slug, item.codigo, item.nombre, item.ciudad];
+                    return campos.some((val) => {
+                        const n = normalizarTextoComparacion(val);
+                        return n && (n === targetNorm || n.includes(targetNorm) || targetNorm.includes(n));
+                    });
+                });
+                if (match) return match;
+            }
+        } catch (_) {}
+    }
+
+    const limpioNombre = decodeURIComponent(paramC).replace(/[-_]+/g, ' ').trim();
+    return {
+        id: paramC,
+        nombre: limpioNombre ? limpioNombre.replace(/\b\w/g, (l) => l.toUpperCase()) : 'Congregación'
+    };
+}
+
+async function abrirVistaDesdeEnlaceSinSesion() {
+    const info = leerParametrosEnlace();
+    if (!info.tieneParametros) return false;
+
+    entradaPorEnlaceSinSesion = true;
+    enlaceInicialProcesado = true;
+
+    window.ocultarModalLogin();
+
+    if (info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla') {
+        document.body.classList.add('modo-publico');
+    }
+
+    if (info.m) {
+        window.nombreMesGlobal = info.m;
+        const inputMes = document.getElementById('inputNombreMes');
+        if (inputMes) inputMes.value = info.m;
+        if (typeof window.actualizarTextoTituloMes === 'function') {
+            window.actualizarTextoTituloMes(info.m);
+        }
+    }
+
+    if (info.c) {
+        const congre = await resolverCongregacionDesdeParametro(info.c);
+        if (congre) {
+            window.congregacionIdActual = congre.id;
+            window.congregacionActual = {
+                ...(window.congregacionActual || {}),
+                ...congre
+            };
+        }
+    }
+
+    sincronizarEstadoTerritorios();
+    renderizarTarjetasHub();
+
+    if (info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla') {
+        await window.abrirModulo('av', 'av_planilla');
+        return true;
+    }
+    if (info.v === 'av_matriz' || info.v === 'av-matriz') {
+        await window.abrirModulo('av', 'av_matriz');
+        return true;
+    }
+    if (info.v === 'vymc' || info.v === 'planilla') {
+        await window.abrirModulo('vymc', 'planilla');
+        return true;
+    }
+    if (info.v === 'territorios') {
+        await window.abrirModulo('territorios');
+        return true;
+    }
+    if (info.v === 'anuncios' || info.v === 'tablero') {
+        await window.abrirModulo('anuncios');
+        return true;
+    }
+
+    if (info.c || info.m) {
+        await window.abrirModulo('av', 'av_planilla');
+        return true;
+    }
+
+    window.irAlHub();
+    return true;
+}
+
 export function puedeVerModulo(modulo) {
     if (modulo === 'hub') return true;
     if (modulo === 'usuarios') {
-        if (esPublicador()) return false;
+        if (!tieneSesionActiva() || esPublicador()) return false;
         const rol = obtenerRol();
         return ['super_admin', 'superadmin', 'admin_congregacion', 'admin'].includes(rol);
     }
@@ -188,6 +327,7 @@ export function puedeVerModulo(modulo) {
 }
 
 export function puedeGestionarAnuncios() {
+    if (!tieneSesionActiva()) return false;
     return ROLES_GESTION_ANUNCIOS.has(obtenerRol());
 }
 
@@ -454,12 +594,12 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
     if (header) header.classList.remove('hidden');
 
     if (modulo === 'anuncios') {
-        window.cambiarPestaña('anuncios');
+        await window.cambiarPestaña('anuncios');
         return;
     }
 
     if (modulo === 'usuarios') {
-        window.cambiarPestaña('usuarios');
+        await window.cambiarPestaña('usuarios');
         return;
     }
 
@@ -483,7 +623,7 @@ window.abrirModulo = async function (modulo, pestañaInicial = null) {
         }
     }
 
-    window.cambiarPestaña(destino);
+    await window.cambiarPestaña(destino);
 };
 
 window.cambiarPestaña = async function (pestaña) {
@@ -565,16 +705,16 @@ window.cambiarPestaña = async function (pestaña) {
 
     if (pestaña === 'av_matriz') {
         if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') {
-            window.cargarElegiblesAVDesdeSupabase();
+            await window.cargarElegiblesAVDesdeSupabase();
         } else if (typeof window.renderizarMatrizAV === 'function') {
             window.renderizarMatrizAV();
         }
     } else if (pestaña === 'av_planilla') {
         if (typeof window.cargarAusenciasDesdeSupabase === 'function') {
-            window.cargarAusenciasDesdeSupabase();
+            await window.cargarAusenciasDesdeSupabase();
         }
         if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') {
-            window.cargarPlanillaAVDesdeSupabase();
+            await window.cargarPlanillaAVDesdeSupabase();
         } else if (typeof window.renderizarPlanillaAV === 'function') {
             window.renderizarPlanillaAV();
         }
@@ -617,7 +757,7 @@ window.cambiarPestaña = async function (pestaña) {
         }
     }
 
-    if (pestaña === 'usuarios' && !esPublicador() && typeof window.cargarGestionUsuarios === 'function') {
+    if (pestaña === 'usuarios' && tieneSesionActiva() && !esPublicador() && typeof window.cargarGestionUsuarios === 'function') {
         window.cargarGestionUsuarios();
     }
 };
@@ -1059,6 +1199,7 @@ window.ocultarModalLogin = function () {
 };
 
 window.mostrarModalLogin = function (modo = 'google') {
+    if (entradaPorEnlaceSinSesion && !tieneSesionActiva()) return;
     const modal = document.getElementById('modalLogin');
     const vistaGoogle = document.getElementById('loginVistaGoogle');
     const vistaPendiente = document.getElementById('loginVistaPendiente');
@@ -1068,6 +1209,8 @@ window.mostrarModalLogin = function (modo = 'google') {
 };
 
 window.onSesionListaParaHub = async function () {
+    entradaPorEnlaceSinSesion = false;
+    document.body.classList.remove('modo-publico');
     terrDataLoadedForCong = null;
     await asegurarPrimeraCongregacionSiSuperAdmin();
     sincronizarEstadoTerritorios();
@@ -1077,7 +1220,15 @@ window.onSesionListaParaHub = async function () {
     const header = document.getElementById('appHeader');
     if (header) header.classList.remove('hidden');
 
-    window.irAlHub();
+    const info = leerParametrosEnlace();
+    if (info.tieneParametros && !enlaceInicialProcesado) {
+        await abrirVistaDesdeEnlaceSinSesion();
+        return;
+    }
+
+    if (!enlaceInicialProcesado) {
+        window.irAlHub();
+    }
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -1086,6 +1237,11 @@ document.addEventListener('DOMContentLoaded', () => {
     cargarModulosTerritorios().then((mods) => {
         if (mods) sincronizarEstadoTerritorios();
     });
+
+    const infoEnlace = leerParametrosEnlace();
+    if (infoEnlace.tieneParametros) {
+        abrirVistaDesdeEnlaceSinSesion();
+    }
 
     window.addEventListener('salidas-actualizadas', async (e) => {
         if (pestañaActiva !== 'anuncios') return;
