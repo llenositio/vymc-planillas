@@ -311,7 +311,11 @@ function suscribirRealtimeAV(congId) {
 
     if (intervaloSyncAV) clearInterval(intervaloSyncAV);
     intervaloSyncAV = setInterval(() => {
-        if (pestañaActiva === 'av_planilla' && document.visibilityState === 'visible') {
+        if (
+            pestañaActiva === 'av_planilla' &&
+            document.visibilityState === 'visible' &&
+            document.body.classList.contains('enlace-av-limpio')
+        ) {
             refrescarDatosPlanillaAV({ silencioso: true });
         }
     }, 10000);
@@ -1390,7 +1394,7 @@ document.addEventListener('DOMContentLoaded', () => {
             window.irAlHub();
         } else if (pestañaActiva === 'anuncios') {
             window.cargarAnunciosCongregacion?.();
-        } else if (pestañaActiva === 'territorios') {
+        } else if (moduloActivo === 'territorios') {
             window.cambiarPestaña(pestañaActiva);
         } else {
             actualizarSubnavegacion();
