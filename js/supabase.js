@@ -273,7 +273,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 /**
- * Renderiza el snapshot HTML público de VyMC y suscribe cambios en tiempo real
+ * Renderiza el snapshot HTML público de VyMC con formato de tablero y suscribe cambios en tiempo real
  */
 async function renderizarSnapshotPublicoDesdeBD(congreId, mesBuscado) {
     const { data: planillaData, error: planillaError } = await db
@@ -283,21 +283,64 @@ async function renderizarSnapshotPublicoDesdeBD(congreId, mesBuscado) {
         .eq('mes_ano', mesBuscado)
         .maybeSingle();
 
+    const contenedor = document.querySelector('.print-area');
+    if (!contenedor) return;
+
     if (planillaError) {
         console.error("Error cargando planilla pública:", planillaError);
+        contenedor.innerHTML = `
+            <p class="text-xs text-rose-700 font-semibold">
+                Error al cargar la planilla de VyMC: ${planillaError.message}
+            </p>
+        `;
         return;
     }
 
-    const contenedor = document.querySelector('.print-area');
-    if (planillaData && planillaData.html_publico && contenedor) {
-        contenedor.innerHTML = planillaData.html_publico;
-    } else if (contenedor) {
-        contenedor.innerHTML = `
-            <div class="text-center py-12 text-slate-500 font-bold">
-                <p class="text-base">No hay un programa publicado aún para el mes de ${mesBuscado}.</p>
+    const nombreCongre = window.congregacionActual?.nombre || '';
+    const snap = planillaData?.html_publico || '';
+
+    const cuerpoMesHtml = snap
+        ? `
+            <div class="space-y-2">
+                <div class="flex items-center justify-between border-b border-amber-200 pb-1.5">
+                    <span class="text-xs font-black uppercase tracking-wider text-amber-950">
+                        ${mesBuscado}
+                    </span>
+                    <span class="text-[11px] text-slate-500 font-semibold">
+                        Actualizada en tiempo real
+                    </span>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white p-2">
+                    ${snap}
+                </div>
+            </div>
+        `
+        : `
+            <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-center text-xs text-amber-900 font-semibold">
+                No hay una planilla guardada aún para el mes de <b>${mesBuscado}</b>.
             </div>
         `;
-    }
+
+    contenedor.innerHTML = `
+        <div class="rounded-2xl border border-amber-200 bg-white p-4 sm:p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                        VyMC · Programa
+                    </span>
+                    <h4 class="text-base font-black text-slate-900">
+                        Planillas VyMC Publicadas (${mesBuscado})${nombreCongre ? ` — ${nombreCongre}` : ''}
+                    </h4>
+                </div>
+                <span class="text-[11px] text-slate-500 font-semibold">
+                    Vista de solo lectura · Actualizada en tiempo real
+                </span>
+            </div>
+            <div class="space-y-6">
+                ${cuerpoMesHtml}
+            </div>
+        </div>
+    `;
 }
 
 async function cargarPlanillaVistaPublica(slug, mes) {
@@ -335,7 +378,8 @@ async function cargarPlanillaVistaPublica(slug, mes) {
         },
         (payload) => {
             const registro = payload.new || payload.old;
-            if (registro && registro.mes_ano === mesBuscado) {
+            const mesRegistro = normalizarMesParametro(registro?.mes_ano);
+            if (registro && mesRegistro === mesBuscado) {
                 renderizarSnapshotPublicoDesdeBD(congreEncontrada.id, mesBuscado);
             }
         }
@@ -480,7 +524,8 @@ async function cargarPlanillaAVVistaPublica(slug, mes) {
         },
         (payload) => {
             const registro = payload.new || payload.old;
-            if (registro && registro.mes_ano === mesBuscado) {
+            const mesRegistro = normalizarMesParametro(registro?.mes_ano);
+            if (registro && mesRegistro === mesBuscado) {
                 renderizarSnapshotPublicoAVDesdeBD(congreEncontrada.id, congreEncontrada.nombre, mesBuscado);
             }
         }
@@ -1146,7 +1191,7 @@ window.actualizarLinkPublico = function() {
     const congreSlug = window.slugCongregacionActual || 'default';
     const urlBase = window.location.origin + window.location.pathname;
 
-    inputLink.value = `${urlBase}?c=${encodeURIComponent(congreSlug)}&m=${encodeURIComponent(mesFormateado)}`;
+    inputLink.value = `${urlBase}?c=${encodeURIComponent(congreSlug)}&m=${encodeURIComponent(mesFormateado)}&v=vymc`;
 };
 
 window.copiarLinkPublico = function() {
