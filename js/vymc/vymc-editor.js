@@ -200,40 +200,54 @@ function duplicadoEnMismaParte(sem, idSelectExcluido, candidato) {
     );
 }
 
-function duplicadoEnOtraParteDeSemana(sem, idSelectExcluido, candidato) {
+function asignadoEnOtroLugarDelMes(idSelectExcluido, candidato) {
     const claveCandidata = obtenerClaveIdentidadAsignacion(candidato);
-    const parteIdxActual = extraerIndiceParteDeSelect(idSelectExcluido);
-    if (!sem || !claveCandidata) return false;
+    const semanas = Array.isArray(window.programaMes) ? window.programaMes : [];
+    const idxSemanaActual = window.semanaActivaIdx;
+    if (!claveCandidata || semanas.length === 0) return false;
 
-    const mismoGrupoPresidencia = (idSlot) =>
-        esRolAgrupadoPresidencia(idSelectExcluido) && esRolAgrupadoPresidencia(idSlot);
+    const mismoGrupoPresidencia = (idxSem, idSlot) =>
+        idxSem === idxSemanaActual &&
+        esRolAgrupadoPresidencia(idSelectExcluido) &&
+        esRolAgrupadoPresidencia(idSlot);
 
-    const slotsGenerales = [
-        { id: 'sel-presidencia', val: sem.presidencia },
-        { id: 'sel-oracionIni', val: sem.oracionIni },
-        { id: 'sel-repaso', val: sem.repaso },
-        { id: 'sel-oracionFin', val: sem.oracionFin },
-        { id: 'sel-domPresi', val: sem.domPresi },
-        { id: 'sel-domLector', val: sem.domLector },
-        { id: 'sel-conductorAtalaya', val: sem.asigConductorAtalaya },
-        { id: 'sel-oracionDomFin', val: sem.asigOracionDomFin }
-    ];
+    return semanas.some((sem, idxSem) => {
+        if (!sem) return false;
 
-    if (
-        slotsGenerales.some(
-            (s) =>
-                s.id !== idSelectExcluido &&
-                !mismoGrupoPresidencia(s.id) &&
-                obtenerClaveIdentidadAsignacion(s.val) === claveCandidata
-        )
-    ) {
-        return true;
-    }
+        const slotsGenerales = [
+            { id: 'sel-presidencia', val: sem.presidencia },
+            { id: 'sel-oracionIni', val: sem.oracionIni },
+            { id: 'sel-repaso', val: sem.repaso },
+            { id: 'sel-oracionFin', val: sem.oracionFin },
+            { id: 'sel-domPresi', val: sem.domPresi },
+            { id: 'sel-domLector', val: sem.domLector },
+            { id: 'sel-conductorAtalaya', val: sem.asigConductorAtalaya },
+            { id: 'sel-oracionDomFin', val: sem.asigOracionDomFin }
+        ];
 
-    return (sem.partes || []).some((p, idx) => {
-        if (!p || idx === parteIdxActual) return false;
-        const vals = [p.asig, p.asigAyudante, p.asigB, p.asigBAyudante, p.asigC, p.asigCAyudante];
-        return vals.some((v) => obtenerClaveIdentidadAsignacion(v) === claveCandidata);
+        const chocaEnGeneral = slotsGenerales.some((s) => {
+            const esElMismoSlot = idxSem === idxSemanaActual && s.id === idSelectExcluido;
+            if (esElMismoSlot || mismoGrupoPresidencia(idxSem, s.id)) return false;
+            return obtenerClaveIdentidadAsignacion(s.val) === claveCandidata;
+        });
+        if (chocaEnGeneral) return true;
+
+        return (sem.partes || []).some((p, pIdx) => {
+            if (!p) return false;
+            const vals = [
+                { id: `sel-parte-${pIdx}`, val: p.asig },
+                { id: `sel-parte-ayu-${pIdx}`, val: p.asigAyudante },
+                { id: `sel-parteB-${pIdx}`, val: p.asigB },
+                { id: `sel-parteB-ayu-${pIdx}`, val: p.asigBAyudante },
+                { id: `sel-parteC-${pIdx}`, val: p.asigC },
+                { id: `sel-parteC-ayu-${pIdx}`, val: p.asigCAyudante }
+            ];
+            return vals.some((v) => {
+                const esElMismoSlot = idxSem === idxSemanaActual && v.id === idSelectExcluido;
+                if (esElMismoSlot) return false;
+                return obtenerClaveIdentidadAsignacion(v.val) === claveCandidata;
+            });
+        });
     });
 }
 
@@ -1073,7 +1087,7 @@ window.guardarAsignacionSemana = function(idSelect) {
         return;
     }
 
-    const tieneOtraAsignacionEnSemana = val && duplicadoEnOtraParteDeSemana(sem, idSelect, val);
+    const tieneOtraAsignacionEnMes = val && asignadoEnOtroLugarDelMes(idSelect, val);
 
     if (idSelect === 'sel-presidencia') sem.presidencia = val;
     else if (idSelect === 'sel-oracionIni') sem.oracionIni = val;
@@ -1107,8 +1121,8 @@ window.guardarAsignacionSemana = function(idSelect) {
     window.cargarSemanaEnPlanilla(window.semanaActivaIdx);
     window.notificarYGuardarAutosave();
 
-    if (tieneOtraAsignacionEnSemana) {
-        mostrarAvisoAsignacion(`Aviso: "${val}" ya tiene otra asignación esta semana.`, 'info');
+    if (tieneOtraAsignacionEnMes) {
+        mostrarAvisoAsignacion(`Aviso: "${val}" ya tiene otra asignación este mes.`, 'info');
     }
 };
 
