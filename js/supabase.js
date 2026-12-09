@@ -22,6 +22,7 @@ window.congregacionActual = null;
 window.slugCongregacionActual = "";
 window.rolUsuarioActual = null;
 window.mesesPublicadosTableroVyMC = window.mesesPublicadosTableroVyMC || [];
+window.mesesPublicadosTableroAV = window.mesesPublicadosTableroAV || [];
 let canalRealtimePublico = null;
 let listenerVisibilidadAVRegistrado = false;
 
@@ -234,6 +235,381 @@ window.renderizarMesesVyMCEnTableroAnuncios = async function(contenedor, congId 
             ${bloquesHtml}
         </div>
     `;
+};
+
+/* ============================================================================
+   TABLERO DE ANUNCIOS — SELECTOR Y RENDERIZADO DE PLANILLA AV
+   ============================================================================ */
+
+window.cargarMesesPublicadosTableroAV = async function(congId = window.congregacionIdActual) {
+    if (!congId) {
+        window.mesesPublicadosTableroAV = [];
+        return [];
+    }
+
+    const { data, error } = await db
+        .from('av_tablero_meses')
+        .select('meses_publicados')
+        .eq('congregacion_id', congId)
+        .maybeSingle();
+
+    if (error) {
+        console.warn("Error cargando meses publicados de AV:", error.message || error);
+        return window.mesesPublicadosTableroAV || [];
+    }
+
+    const lista = normalizarListaMesesPublicados(data?.meses_publicados);
+    window.mesesPublicadosTableroAV = lista;
+    if (typeof window.refrescarSelectorMesesTableroAV === 'function') {
+        window.refrescarSelectorMesesTableroAV();
+    }
+    return lista;
+};
+
+window.guardarMesesPublicadosTableroAV = async function(mesesArray, congId = window.congregacionIdActual) {
+    if (!['super_admin', 'admin_congregacion', 'editor_av'].includes(window.rolUsuarioActual)) {
+        alert("Tu usuario no tiene permisos para modificar los meses publicados de AV en el tablero.");
+        return false;
+    }
+    if (!congId) {
+        alert("No hay congregación activa seleccionada.");
+        return false;
+    }
+
+    const listaNormalizada = normalizarListaMesesPublicados(mesesArray);
+    const { error } = await db
+        .from('av_tablero_meses')
+        .upsert(
+            {
+                congregacion_id: congId,
+                meses_publicados: listaNormalizada,
+                updated_at: new Date().toISOString()
+            },
+            { onConflict: 'congregacion_id' }
+        );
+
+    if (error) {
+        console.error("Error guardando meses publicados en tablero AV:", error);
+        alert("No se pudieron guardar los meses de AV para el tablero: " + error.message);
+        return false;
+    }
+
+    window.mesesPublicadosTableroAV = listaNormalizada;
+    if (typeof window.refrescarSelectorMesesTableroAV === 'function') {
+        window.refrescarSelectorMesesTableroAV();
+    }
+    window.dispatchEvent(
+        new CustomEvent('av-tablero-actualizado', {
+            detail: { congregacionId: congId, meses: listaNormalizada }
+        })
+    );
+    return true;
+};
+
+window.obtenerMesesDisponiblesHistorialAV = async function(congId = window.congregacionIdActual) {
+    const mesesSet = new Set();
+
+    if (congId) {
+        const { data, error } = await db
+            .from('planillas_av')
+            .select('mes_ano')
+            .eq('congregacion_id', congId);
+
+        if (!error && Array.isArray(data)) {
+            data.forEach((row) => {
+                const m = String(row?.mes_ano || '').trim().toUpperCase();
+                if (m) mesesSet.add(m);
+            });
+        }
+    }
+
+    const mesActualAV = String(
+        window.mesPlanillaAVActual ||
+        window.nombreMesAV ||
+        window.nombreMesGlobal ||
+        ''
+    ).trim().toUpperCase();
+    if (mesActualAV && mesActualAV !== 'ACTUAL') {
+        mesesSet.add(mesActualAV);
+    }
+
+    (window.mesesPublicadosTableroAV || []).forEach((m) => mesesSet.add(m));
+    return normalizarListaMesesPublicados(Array.from(mesesSet));
+};
+
+function construirHtmlTablaAVDesdeSemanas(semanasAV, nombreCongre, mesLabel) {
+    const listaSemanas = Array.isArray(semanasAV) ? semanasAV : [];
+    if (listaSemanas.length === 0) {
+        return `
+            <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-center text-xs text-emerald-900 font-semibold">
+                El mes <b>${mesLabel}</b> está seleccionado para el tablero, pero aún no tiene semanas cargadas en la planilla AV.
+            </div>
+        `;
+    }
+
+    const puestos = (Array.isArray(window.puestosConfigAV) && window.puestosConfigAV.length > 0)
+        ? window.puestosConfigAV
+        : [
+            { key: 'puerta', label: 'PUERTA' },
+            { key: 'aud1', label: 'AUD 1' },
+            { key: 'aud2', label: 'AUD 2' },
+            { key: 'mic1', label: 'MIC 1' },
+            { key: 'mic2', label: 'MIC 2' },
+            { key: 'audio', label: 'AUDIO' },
+            { key: 'video', label: 'VIDEO' }
+        ];
+
+    let tablaHtml = `
+        <div class="text-center mb-3 border-b border-slate-300 pb-2">
+            <p class="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Congregación ${nombreCongre || ''}</p>
+            <h5 class="text-sm sm:text-base font-black text-slate-900 uppercase tracking-wide">
+                ACOMODADORES Y AUDIO / VIDEO — ${mesLabel}
+            </h5>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse border-2 border-slate-900 bg-white">
+                <thead>
+                    <tr class="bg-slate-900 text-white uppercase text-[11px] font-extrabold">
+                        <th class="border border-slate-600 px-2 py-2 text-center">Semana</th>
+                        <th class="border border-slate-600 px-2 py-2 text-center">Reunión</th>
+    `;
+
+    puestos.forEach((p) => {
+        tablaHtml += `<th class="border border-slate-600 px-2 py-2 text-center">${p.label}</th>`;
+    });
+
+    tablaHtml += `</tr></thead><tbody>`;
+
+    listaSemanas.forEach((sem, sIdx) => {
+        const filasDia = [
+            { etiqueta: 'Entre Semana', badge: 'bg-sky-100 text-sky-900 border-sky-300', campo: 'puestosES' },
+            { etiqueta: 'Fin de Semana', badge: 'bg-amber-100 text-amber-900 border-amber-300', campo: 'puestosFS' }
+        ];
+
+        filasDia.forEach((dia, dIdx) => {
+            const asignados = sem[dia.campo] || {};
+            const bgFila = (sIdx % 2 === 0) ? 'bg-white' : 'bg-slate-50';
+            tablaHtml += `<tr class="${bgFila}">`;
+
+            if (dIdx === 0) {
+                tablaHtml += `
+                    <td rowspan="2" class="border border-slate-400 px-2 py-2 font-black text-slate-900 text-center align-middle bg-slate-100 uppercase">
+                        ${sem.fecha || ''}
+                    </td>
+                `;
+            }
+
+            tablaHtml += `
+                <td class="border border-slate-400 px-1.5 py-1.5 text-center align-middle">
+                    <span class="inline-block px-1.5 py-0.5 rounded border text-[10px] font-extrabold ${dia.badge}">
+                        ${dia.etiqueta}
+                    </span>
+                </td>
+            `;
+
+            puestos.forEach((p) => {
+                const nom = (asignados[p.key] || '').trim();
+                tablaHtml += `
+                    <td class="border border-slate-400 px-2 py-1.5 text-center align-middle font-bold uppercase ${nom ? 'text-slate-900' : 'text-slate-300'}">
+                        ${nom || '—'}
+                    </td>
+                `;
+            });
+
+            tablaHtml += `</tr>`;
+        });
+    });
+
+    tablaHtml += `</tbody></table></div>`;
+    return tablaHtml;
+}
+
+window.renderizarMesesAVEnTableroAnuncios = async function(contenedor, congId = window.congregacionIdActual) {
+    if (!contenedor || !congId) return;
+
+    const mesesElegidos = await window.cargarMesesPublicadosTableroAV(congId);
+    if (!mesesElegidos || mesesElegidos.length === 0) {
+        contenedor.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                        Acomodadores / AV · Programa
+                    </span>
+                    <h4 class="text-base font-black text-slate-900">Planilla de Acomodadores y Audio / Video</h4>
+                </div>
+                <span class="text-[11px] text-slate-400 font-semibold">Sin meses seleccionados</span>
+            </div>
+            <p class="text-xs text-slate-500">
+                No hay meses de Acomodadores / AV habilitados para el tablero en este momento.
+            </p>
+        `;
+        return;
+    }
+
+    const { data: planillasAV, error } = await db
+        .from('planillas_av')
+        .select('mes_ano, datos')
+        .eq('congregacion_id', congId)
+        .in('mes_ano', mesesElegidos);
+
+    if (error) {
+        console.error("Error cargando planillas AV para tablero:", error);
+        contenedor.innerHTML = `
+            <p class="text-xs text-rose-700 font-semibold">
+                Error al cargar la planilla de Acomodadores / AV: ${error.message}
+            </p>
+        `;
+        return;
+    }
+
+    const mapaPlanillas = new Map(
+        (planillasAV || []).map((p) => {
+            const clave = String(p.mes_ano || '').trim().toUpperCase();
+            const parsed = typeof p.datos === 'string' ? JSON.parse(p.datos || '[]') : (p.datos || []);
+            return [clave, parsed];
+        })
+    );
+
+    const nombreCongre = window.congregacionActual?.nombre || '';
+
+    const bloquesHtml = mesesElegidos.map((mesLabel) => {
+        const semanas = mapaPlanillas.get(mesLabel);
+        if (!semanas) {
+            return `
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-center text-xs text-emerald-900 font-semibold">
+                    El mes <b>${mesLabel}</b> está seleccionado para el tablero, pero aún no tiene una planilla AV guardada en el historial.
+                </div>
+            `;
+        }
+
+        const tablaHtml = construirHtmlTablaAVDesdeSemanas(semanas, nombreCongre, mesLabel);
+        return `
+            <div class="space-y-2">
+                <div class="flex items-center justify-between border-b border-emerald-200 pb-1.5">
+                    <span class="text-xs font-black uppercase tracking-wider text-emerald-950">
+                        ${mesLabel}
+                    </span>
+                    <span class="text-[11px] text-slate-500 font-semibold">
+                        Actualizada en tiempo real
+                    </span>
+                </div>
+                <div class="rounded-xl border border-slate-200 bg-white p-2">
+                    ${tablaHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    contenedor.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                    Acomodadores / AV · Programa
+                </span>
+                <h4 class="text-base font-black text-slate-900">
+                    Planillas Acomodadores / AV Publicadas (${mesesElegidos.join(' · ')})
+                </h4>
+            </div>
+            <span class="text-[11px] text-slate-500 font-semibold">
+                Meses habilitados: ${mesesElegidos.join(', ')}
+            </span>
+        </div>
+        <div class="space-y-6">
+            ${bloquesHtml}
+        </div>
+    `;
+};
+
+function asegurarSelectorTableroAVEnVista() {
+    const secAV = document.getElementById('sec-av_planilla');
+    if (!secAV) return null;
+
+    let wrap = document.getElementById('selectorTableroAVWrap');
+    if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'selectorTableroAVWrap';
+        wrap.className = 'relative inline-block';
+        wrap.innerHTML = `
+            <button type="button" id="btnToggleSelectorTableroAV"
+                class="inline-flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 font-extrabold text-xs px-3.5 py-2 rounded-xl transition cursor-pointer shadow-xs">
+                <i class="fa-solid fa-bullhorn text-emerald-700"></i>
+                <span id="lblSelectorTableroAV">Tablero AV: Ninguno</span>
+                <i class="fa-solid fa-chevron-down text-[10px]"></i>
+            </button>
+            <div id="panelOpcionesTableroAV"
+                class="hidden absolute left-0 mt-1.5 w-72 max-w-[85vw] bg-white rounded-2xl border border-slate-200 shadow-xl p-3 z-40 space-y-2">
+                <div class="text-[11px] font-black uppercase tracking-wider text-slate-500 px-1">
+                    Meses AV en Tablero de Anuncios
+                </div>
+                <div id="listaCheckboxesTableroAV" class="max-h-56 overflow-y-auto space-y-1 text-xs"></div>
+            </div>
+        `;
+
+        const objetivo = secAV.querySelector('button[onclick*="guardarPlanillaAVEnSupabase"]')?.parentElement
+            || secAV.firstElementChild;
+        if (objetivo) {
+            objetivo.appendChild(wrap);
+        } else {
+            secAV.prepend(wrap);
+        }
+
+        const btn = wrap.querySelector('#btnToggleSelectorTableroAV');
+        const panel = wrap.querySelector('#panelOpcionesTableroAV');
+        btn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            panel?.classList.toggle('hidden');
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!wrap.contains(e.target)) {
+                panel?.classList.add('hidden');
+            }
+        });
+    }
+
+    const puedeEditarAV = ['super_admin', 'admin_congregacion', 'editor_av'].includes(window.rolUsuarioActual);
+    wrap.classList.toggle('hidden', !puedeEditarAV);
+    return wrap;
+}
+
+window.refrescarSelectorMesesTableroAV = async function() {
+    const wrap = asegurarSelectorTableroAVEnVista();
+    if (!wrap || wrap.classList.contains('hidden')) return;
+
+    const lbl = wrap.querySelector('#lblSelectorTableroAV');
+    const listaBox = wrap.querySelector('#listaCheckboxesTableroAV');
+    const seleccionados = new Set(window.mesesPublicadosTableroAV || []);
+
+    if (lbl) {
+        lbl.textContent = seleccionados.size > 0
+            ? `Tablero AV: ${Array.from(seleccionados).join(' · ')}`
+            : 'Tablero AV: Ninguno';
+    }
+
+    if (!listaBox) return;
+    const disponibles = await window.obtenerMesesDisponiblesHistorialAV(window.congregacionIdActual);
+
+    if (!disponibles || disponibles.length === 0) {
+        listaBox.innerHTML = `<div class="px-2 py-3 text-slate-400 text-center">No hay meses guardados en el historial AV.</div>`;
+        return;
+    }
+
+    listaBox.innerHTML = disponibles.map((mes) => {
+        const checked = seleccionados.has(mes) ? 'checked' : '';
+        return `
+            <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-emerald-50 cursor-pointer select-none">
+                <input type="checkbox" value="${mes}" ${checked} class="chk-mes-tablero-av rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                <span class="font-bold text-slate-800">${mes}</span>
+            </label>
+        `;
+    }).join('');
+
+    listaBox.querySelectorAll('.chk-mes-tablero-av').forEach((chk) => {
+        chk.addEventListener('change', async () => {
+            const elegidos = Array.from(listaBox.querySelectorAll('.chk-mes-tablero-av:checked')).map((el) => el.value);
+            await window.guardarMesesPublicadosTableroAV(elegidos, window.congregacionIdActual);
+        });
+    });
 };
 
 // Verificar sesión o activar Vista Pública al cargar la página
@@ -720,6 +1096,7 @@ async function cargarPerfilUsuario(user) {
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
     if (typeof cargarPlanillaDesdeSupabase === 'function') await cargarPlanillaDesdeSupabase();
     if (typeof window.cargarMesesPublicadosTableroVyMC === 'function') await window.cargarMesesPublicadosTableroVyMC();
+    if (typeof window.cargarMesesPublicadosTableroAV === 'function') await window.cargarMesesPublicadosTableroAV();
     if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') await window.cargarElegiblesAVDesdeSupabase();
     if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') await window.cargarPlanillaAVDesdeSupabase();
 }
@@ -913,6 +1290,7 @@ window.cambiarCongregacionSuperAdmin = async function(nuevaCongreId) {
     if (typeof cargarHermanosDesdeSupabase === 'function') await cargarHermanosDesdeSupabase();
     if (typeof cargarPlanillaDesdeSupabase === 'function') await cargarPlanillaDesdeSupabase();
     if (typeof window.cargarMesesPublicadosTableroVyMC === 'function') await window.cargarMesesPublicadosTableroVyMC();
+    if (typeof window.cargarMesesPublicadosTableroAV === 'function') await window.cargarMesesPublicadosTableroAV();
     if (typeof window.cargarElegiblesAVDesdeSupabase === 'function') await window.cargarElegiblesAVDesdeSupabase();
     if (typeof window.cargarPlanillaAVDesdeSupabase === 'function') await window.cargarPlanillaAVDesdeSupabase();
     if (typeof window.cargarGestionUsuarios === 'function' && !document.getElementById('sec-usuarios')?.classList.contains('hidden')) {
@@ -949,6 +1327,7 @@ window.cerrarSesion = async function() {
     window.listaHermanos = [];
     window.programaMes = [];
     window.mesesPublicadosTableroVyMC = [];
+    window.mesesPublicadosTableroAV = [];
 
     const contenedor = document.getElementById('selector-congregacion-container');
     if (contenedor) contenedor.innerHTML = '';
