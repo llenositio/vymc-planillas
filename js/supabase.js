@@ -272,6 +272,24 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
 });
 
+function asegurarContenedorPrintAreaPublico() {
+    let contenedor = document.querySelector('.print-area');
+    if (contenedor) return contenedor;
+
+    const secPlanilla = document.getElementById('sec-planilla')
+        || document.querySelector('.tab-content:not(#sec-hub)')
+        || document.body;
+
+    if (secPlanilla && secPlanilla.classList) {
+        secPlanilla.classList.remove('hidden');
+    }
+
+    contenedor = document.createElement('div');
+    contenedor.className = 'print-area';
+    (secPlanilla || document.body).prepend(contenedor);
+    return contenedor;
+}
+
 /**
  * Renderiza el snapshot HTML público de VyMC con formato de tablero y suscribe cambios en tiempo real
  */
@@ -283,7 +301,7 @@ async function renderizarSnapshotPublicoDesdeBD(congreId, mesBuscado) {
         .eq('mes_ano', mesBuscado)
         .maybeSingle();
 
-    const contenedor = document.querySelector('.print-area');
+    const contenedor = asegurarContenedorPrintAreaPublico();
     if (!contenedor) return;
 
     if (planillaError) {
@@ -386,6 +404,9 @@ async function cargarPlanillaVistaPublica(slug, mes) {
     );
 }
 
+window.renderizarSnapshotPublicoDesdeBD = renderizarSnapshotPublicoDesdeBD;
+window.cargarPlanillaVistaPublica = cargarPlanillaVistaPublica;
+
 /**
  * Renderiza la vista pública ("modo foto" de solo lectura) de la Planilla Mensual AV
  */
@@ -397,7 +418,7 @@ async function renderizarSnapshotPublicoAVDesdeBD(congreId, nombreCongre, mesBus
         .eq('mes_ano', mesBuscado)
         .maybeSingle();
 
-    const contenedor = document.querySelector('.print-area');
+    const contenedor = asegurarContenedorPrintAreaPublico();
     if (!contenedor) return;
 
     if (avError || !avData || !avData.datos) {
@@ -541,6 +562,9 @@ async function cargarPlanillaAVVistaPublica(slug, mes) {
         });
     }
 }
+
+window.renderizarSnapshotPublicoAVDesdeBD = renderizarSnapshotPublicoAVDesdeBD;
+window.cargarPlanillaAVVistaPublica = cargarPlanillaAVVistaPublica;
 
 function mostrarVistaLoginGoogle() {
     const vGoogle = document.getElementById('loginVistaGoogle');
