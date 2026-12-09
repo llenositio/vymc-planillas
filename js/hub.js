@@ -337,6 +337,32 @@ async function resolverCongregacionDesdeParametro(paramC) {
     };
 }
 
+async function mostrarVistaPublicaVyMCSinSesion(congregacionId, nombreCongre, mesBuscado) {
+    document.body.classList.add('modo-publico');
+    document.body.classList.remove('enlace-av-limpio');
+
+    const header = document.getElementById('appHeader');
+    if (header) header.classList.add('hidden');
+
+    document.querySelectorAll('.tab-content').forEach((sec) => sec.classList.add('hidden'));
+
+    const areaPrint = document.querySelector('.print-area');
+    const secContenedora = areaPrint ? areaPrint.closest('.tab-content') : document.getElementById('sec-planilla');
+    if (secContenedora) {
+        secContenedora.classList.remove('hidden');
+    }
+
+    if (congregacionId && typeof window.cargarPlanillaVistaPublica === 'function') {
+        await window.cargarPlanillaVistaPublica(congregacionId, mesBuscado || 'ACTUAL');
+    } else if (areaPrint) {
+        areaPrint.innerHTML = `
+            <div class="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm text-center text-xs text-amber-900 font-semibold">
+                No se pudo cargar la planilla de VyMC para ${esc(nombreCongre || 'la congregación')}.
+            </div>
+        `;
+    }
+}
+
 async function abrirVistaDesdeEnlaceSinSesion() {
     const info = leerParametrosEnlace();
     if (!info.tieneParametros) return false;
@@ -345,11 +371,6 @@ async function abrirVistaDesdeEnlaceSinSesion() {
     enlaceInicialProcesado = true;
 
     window.ocultarModalLogin();
-
-    const esVistaAV = info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla' || (!info.v && (info.c || info.m));
-    if (esVistaAV && !tieneSesionActiva()) {
-        document.body.classList.add('enlace-av-limpio');
-    }
 
     if (info.m) {
         window.nombreMesGlobal = info.m;
@@ -360,8 +381,9 @@ async function abrirVistaDesdeEnlaceSinSesion() {
         }
     }
 
+    let congre = null;
     if (info.c) {
-        const congre = await resolverCongregacionDesdeParametro(info.c);
+        congre = await resolverCongregacionDesdeParametro(info.c);
         if (congre) {
             window.congregacionIdActual = congre.id;
             window.congregacionActual = {
@@ -369,6 +391,20 @@ async function abrirVistaDesdeEnlaceSinSesion() {
                 ...congre
             };
         }
+    }
+
+    if ((info.v === 'vymc' || info.v === 'planilla') && !tieneSesionActiva()) {
+        await mostrarVistaPublicaVyMCSinSesion(
+            congre?.id || info.c,
+            congre?.nombre || info.c,
+            info.m
+        );
+        return true;
+    }
+
+    const esVistaAV = info.v === 'av' || info.v === 'av_planilla' || info.v === 'av-planilla' || (!info.v && (info.c || info.m));
+    if (esVistaAV && !tieneSesionActiva()) {
+        document.body.classList.add('enlace-av-limpio');
     }
 
     sincronizarEstadoTerritorios();
@@ -406,6 +442,9 @@ async function abrirVistaDesdeEnlaceSinSesion() {
 
 export function puedeVerModulo(modulo) {
     if (modulo === 'hub') return true;
+    if (modulo === 'vymc' && entradaPorEnlaceSinSesion && !tieneSesionActiva()) {
+        return true;
+    }
     if (modulo === 'usuarios') {
         if (!tieneSesionActiva() || esPublicador()) return false;
         const rol = obtenerRol();
