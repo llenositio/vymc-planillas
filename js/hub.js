@@ -48,6 +48,8 @@ let terrDataLoadedForCong = null;
 let gpsWatchId = null;
 let canalRealtimeAnunciosVyMC = null;
 let canalRealtimeAnunciosVyMCCongId = null;
+let canalRealtimeAnunciosAV = null;
+let canalRealtimeAnunciosAVCongId = null;
 let canalRealtimeAV = null;
 let canalRealtimeAVCongId = null;
 let intervaloSyncAV = null;
@@ -237,6 +239,9 @@ async function refrescarDatosPlanillaAV({ silencioso = false } = {}) {
             await window.cargarPlanillaAVDesdeSupabase();
         } else if (typeof window.renderizarPlanillaAV === 'function') {
             window.renderizarPlanillaAV();
+        }
+        if (typeof window.refrescarSelectorMesesTableroAV === 'function') {
+            await window.refrescarSelectorMesesTableroAV();
         }
         actualizarEncabezadoMesAV();
     } catch (err) {
@@ -1014,6 +1019,30 @@ async function renderizarBloqueVyMCEnAnuncios(contenedor, congId) {
     await window.renderizarMesesVyMCEnTableroAnuncios(vymcBox, congId);
 }
 
+async function renderizarBloqueAVEnAnuncios(contenedor, congId) {
+    if (!contenedor || !congId) return;
+    if (typeof window.renderizarMesesAVEnTableroAnuncios !== 'function') return;
+
+    let avBox = document.getElementById('bloque-foto-av-anuncios');
+    if (!avBox) {
+        avBox = document.createElement('div');
+        avBox.id = 'bloque-foto-av-anuncios';
+        avBox.className = 'col-span-full bg-white rounded-2xl border border-emerald-200 shadow-sm p-5';
+
+        const vymcBox = document.getElementById('bloque-foto-vymc-anuncios');
+        const salidasBox = document.getElementById('bloque-foto-salidas-anuncios');
+        if (vymcBox && vymcBox.parentNode === contenedor) {
+            vymcBox.insertAdjacentElement('afterend', avBox);
+        } else if (salidasBox && salidasBox.parentNode === contenedor) {
+            salidasBox.insertAdjacentElement('afterend', avBox);
+        } else {
+            contenedor.prepend(avBox);
+        }
+    }
+
+    await window.renderizarMesesAVEnTableroAnuncios(avBox, congId);
+}
+
 function suscribirRealtimeAnunciosVyMC(congId) {
     const sb = getSupabaseClient();
     if (!sb || typeof sb.channel !== 'function' || !congId) return;
@@ -1062,6 +1091,54 @@ function suscribirRealtimeAnunciosVyMC(congId) {
         .subscribe();
 }
 
+function suscribirRealtimeAnunciosAVTablero(congId) {
+    const sb = getSupabaseClient();
+    if (!sb || typeof sb.channel !== 'function' || !congId) return;
+    if (canalRealtimeAnunciosAV && String(canalRealtimeAnunciosAVCongId) === String(congId)) {
+        return;
+    }
+
+    if (canalRealtimeAnunciosAV) {
+        sb.removeChannel(canalRealtimeAnunciosAV);
+        canalRealtimeAnunciosAV = null;
+        canalRealtimeAnunciosAVCongId = null;
+    }
+
+    const refrescarSiEnTablero = async () => {
+        if (pestañaActiva !== 'anuncios') return;
+        const congActual = obtenerCongregacionId();
+        const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+        if (congActual && String(congActual) === String(congId) && contenedor) {
+            await renderizarBloqueAVEnAnuncios(contenedor, congActual);
+        }
+    };
+
+    canalRealtimeAnunciosAVCongId = congId;
+    canalRealtimeAnunciosAV = sb
+        .channel(`tablero-av-${congId}`)
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'av_tablero_meses',
+                filter: `congregacion_id=eq.${congId}`
+            },
+            refrescarSiEnTablero
+        )
+        .on(
+            'postgres_changes',
+            {
+                event: '*',
+                schema: 'public',
+                table: 'planillas_av',
+                filter: `congregacion_id=eq.${congId}`
+            },
+            refrescarSiEnTablero
+        )
+        .subscribe();
+}
+
 window.cargarAnunciosCongregacion = async function () {
     const contenedor = document.getElementById('contenedorCuadritosAnuncios');
     if (!contenedor) return;
@@ -1075,6 +1152,7 @@ window.cargarAnunciosCongregacion = async function () {
     }
 
     suscribirRealtimeAnunciosVyMC(congId);
+    suscribirRealtimeAnunciosAVTablero(congId);
     contenedor.innerHTML = `<div class="col-span-full bg-white p-6 rounded-2xl text-center text-slate-500 border border-slate-200 text-sm">Cargando anuncios de ${esc(obtenerNombreCongregacion())}...</div>`;
 
     const { data, error } = await sb
@@ -1087,6 +1165,7 @@ window.cargarAnunciosCongregacion = async function () {
         contenedor.innerHTML = `<div class="col-span-full bg-rose-50 p-6 rounded-2xl text-center text-rose-700 border border-rose-200 text-sm">Error al cargar anuncios: ${esc(error.message)}</div>`;
         await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
         await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
+        await renderizarBloqueAVEnAnuncios(contenedor, congId);
         return;
     }
 
@@ -1170,6 +1249,7 @@ window.cargarAnunciosCongregacion = async function () {
 
     await renderizarBloqueSalidasEnAnuncios(contenedor, congId);
     await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
+    await renderizarBloqueAVEnAnuncios(contenedor, congId);
     await renderizarPdfsEnCanvas(anuncios);
 };
 
@@ -1402,6 +1482,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const contenedor = document.getElementById('contenedorCuadritosAnuncios');
         if (contenedor && congId) {
             await renderizarBloqueVyMCEnAnuncios(contenedor, congId);
+        }
+    });
+
+    window.addEventListener('av-tablero-actualizado', async (e) => {
+        if (pestañaActiva !== 'anuncios') return;
+        const congId = obtenerCongregacionId();
+        const eventoCongId = e?.detail?.congregacionId;
+        if (congId && eventoCongId && String(congId) !== String(eventoCongId)) return;
+        const contenedor = document.getElementById('contenedorCuadritosAnuncios');
+        if (contenedor && congId) {
+            await renderizarBloqueAVEnAnuncios(contenedor, congId);
         }
     });
 
