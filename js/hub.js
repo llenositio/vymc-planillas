@@ -344,16 +344,30 @@ async function mostrarVistaPublicaVyMCSinSesion(congregacionId, nombreCongre, me
     const header = document.getElementById('appHeader');
     if (header) header.classList.add('hidden');
 
-    document.querySelectorAll('.tab-content').forEach((sec) => sec.classList.add('hidden'));
+    const secHub = document.getElementById('sec-hub');
+    if (secHub) secHub.classList.add('hidden');
 
-    const areaPrint = document.querySelector('.print-area');
-    const secContenedora = areaPrint ? areaPrint.closest('.tab-content') : document.getElementById('sec-planilla');
+    document.querySelectorAll('.tab-content').forEach((sec) => {
+        if (sec.id !== 'sec-hub') sec.classList.add('hidden');
+    });
+
+    let areaPrint = document.querySelector('.print-area');
+    let secContenedora = areaPrint
+        ? areaPrint.closest('.tab-content')
+        : (document.getElementById('sec-planilla') || document.querySelector('.tab-content:not(#sec-hub)'));
+
     if (secContenedora) {
         secContenedora.classList.remove('hidden');
+        if (!areaPrint) {
+            areaPrint = document.createElement('div');
+            areaPrint.className = 'print-area';
+            secContenedora.prepend(areaPrint);
+        }
     }
 
-    if (congregacionId && typeof window.cargarPlanillaVistaPublica === 'function') {
-        await window.cargarPlanillaVistaPublica(congregacionId, mesBuscado || 'ACTUAL');
+    const objetivoCong = congregacionId || nombreCongre;
+    if (objetivoCong && typeof window.cargarPlanillaVistaPublica === 'function') {
+        await window.cargarPlanillaVistaPublica(objetivoCong, mesBuscado || 'ACTUAL');
     } else if (areaPrint) {
         areaPrint.innerHTML = `
             <div class="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm text-center text-xs text-amber-900 font-semibold">
