@@ -9,9 +9,6 @@ import {
 
 let selectedSubterritoryId = 'ALL';
 let leafletMap = null;
-let baseTileLayer = null;
-let satelliteTileLayer = null;
-let useSatelliteLayer = false;
 let userLocationMarker = null;
 let showDnvModal = false;
 let isMapExpanded = false;
@@ -29,52 +26,6 @@ let locationListenerAttached = false;
 
 function getSb() {
   return window.supabaseClient || window.supabase;
-}
-
-function createOsmLayer() {
-  return window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© OpenStreetMap'
-  });
-}
-
-function createSatelliteLayer() {
-  return window.L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    {
-      maxZoom: 19,
-      attribution: 'Tiles © Esri'
-    }
-  );
-}
-
-function syncSatelliteButtonUi() {
-  const btn = document.getElementById('btn-toggle-satellite');
-  if (!btn) return;
-  if (useSatelliteLayer) {
-    btn.textContent = '🗺️ Mapa';
-    btn.className =
-      'bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white font-bold px-3 py-2.5 rounded-xl text-xs shadow-sm transition shrink-0';
-  } else {
-    btn.textContent = '🛰️ Satélite';
-    btn.className =
-      'bg-slate-800 hover:bg-slate-700 active:scale-95 text-white font-bold px-3 py-2.5 rounded-xl text-xs shadow-sm transition shrink-0';
-  }
-}
-
-function applyBaseLayerToMap() {
-  if (!leafletMap || typeof window.L === 'undefined') return;
-  if (!baseTileLayer) baseTileLayer = createOsmLayer();
-  if (!satelliteTileLayer) satelliteTileLayer = createSatelliteLayer();
-
-  if (useSatelliteLayer) {
-    if (leafletMap.hasLayer(baseTileLayer)) leafletMap.removeLayer(baseTileLayer);
-    if (!leafletMap.hasLayer(satelliteTileLayer)) satelliteTileLayer.addTo(leafletMap);
-  } else {
-    if (leafletMap.hasLayer(satelliteTileLayer)) leafletMap.removeLayer(satelliteTileLayer);
-    if (!leafletMap.hasLayer(baseTileLayer)) baseTileLayer.addTo(leafletMap);
-  }
-  syncSatelliteButtonUi();
 }
 
 function requestOnDemandGps({ silent = false, onSuccess = null } = {}) {
@@ -334,12 +285,6 @@ export function renderManzanasView(container, options = {}) {
               .join('')}
           </select>
 
-          <button type="button" id="btn-toggle-satellite"
-            class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-white font-bold px-3 py-2.5 rounded-xl text-xs shadow-sm transition shrink-0"
-            title="Activar o desactivar capa satelital">
-            🛰️ Satélite
-          </button>
-
           <button type="button" id="btn-center-location"
             class="bg-sky-600 hover:bg-sky-500 active:scale-95 text-white font-bold px-3 py-2.5 rounded-xl text-xs shadow-sm transition shrink-0"
             title="Centrar el mapa en tu ubicación actual">
@@ -452,11 +397,6 @@ export function renderManzanasView(container, options = {}) {
     renderManzanasView(container, { skipFetch: true });
   };
 
-  document.getElementById('btn-toggle-satellite').onclick = () => {
-    useSatelliteLayer = !useSatelliteLayer;
-    applyBaseLayerToMap();
-  };
-
   document.getElementById('btn-center-location').onclick = () => {
     const centrarEn = (loc) => {
       if (!leafletMap || !loc) return;
@@ -512,8 +452,6 @@ function initLeafletMap(container, subterritories, blocks, faces, editable) {
     savedMapZoom = leafletMap.getZoom();
     leafletMap.remove();
     leafletMap = null;
-    baseTileLayer = null;
-    satelliteTileLayer = null;
     userLocationMarker = null;
   }
 
@@ -526,7 +464,10 @@ function initLeafletMap(container, subterritories, blocks, faces, editable) {
     tapTolerance: 18
   }).setView([defaultLat, defaultLng], defaultZoom);
 
-  applyBaseLayerToMap();
+  window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(leafletMap);
 
   leafletMap.on('moveend zoomend', () => {
     if (leafletMap) {
