@@ -9,65 +9,8 @@ function getSb() {
 let polyPreviewCoords = [];
 let polyStreetNames = [];
 let polyPreviewMap = null;
-let polyBaseTileLayer = null;
-let polySatelliteTileLayer = null;
-let polyUseSatelliteLayer = false;
 let manualClickMode = false;
 let editingPolygonState = null; // { type: 'territory'|'subterritory'|'block', id, name, parentTerritoryId, parentSubterritoryId }
-
-function createPolyOsmLayer() {
-  return window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© OpenStreetMap'
-  });
-}
-
-function createPolySatelliteLayer() {
-  return window.L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    {
-      maxZoom: 19,
-      attribution: 'Tiles © Esri'
-    }
-  );
-}
-
-function syncPolySatelliteButtonUi() {
-  const btn = document.getElementById('btn-toggle-poly-satellite');
-  if (!btn) return;
-  if (polyUseSatelliteLayer) {
-    btn.textContent = '🗺️ Mapa';
-    btn.className =
-      'bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]';
-  } else {
-    btn.textContent = '🛰️ Satélite';
-    btn.className =
-      'bg-slate-800 hover:bg-slate-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]';
-  }
-}
-
-function applyPolyBaseLayer() {
-  if (!polyPreviewMap || typeof window.L === 'undefined') return;
-  if (!polyBaseTileLayer) polyBaseTileLayer = createPolyOsmLayer();
-  if (!polySatelliteTileLayer) polySatelliteTileLayer = createPolySatelliteLayer();
-
-  if (polyUseSatelliteLayer) {
-    if (polyPreviewMap.hasLayer(polyBaseTileLayer)) {
-      polyPreviewMap.removeLayer(polyBaseTileLayer);
-    }
-    if (!polyPreviewMap.hasLayer(polySatelliteTileLayer)) {
-      polySatelliteTileLayer.addTo(polyPreviewMap);
-    }
-  } else {
-    if (polyPreviewMap.hasLayer(polySatelliteTileLayer)) {
-      polyPreviewMap.removeLayer(polySatelliteTileLayer);
-    }
-    if (!polyPreviewMap.hasLayer(polyBaseTileLayer)) {
-      polyBaseTileLayer.addTo(polyPreviewMap);
-    }
-  }
-  syncPolySatelliteButtonUi();
-}
 
 export function renderPolygonMapperHtml() {
   const city = state.settings?.city || 'Mar del Plata';
@@ -285,11 +228,6 @@ export function renderPolygonMapperHtml() {
               }
             </span>
             <div class="flex items-center gap-2 shrink-0">
-              <button type="button" id="btn-toggle-poly-satellite"
-                class="bg-slate-800 hover:bg-slate-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]"
-                title="Activar o desactivar capa satelital">
-                🛰️ Satélite
-              </button>
               <button type="button" id="btn-toggle-poly-map-size"
                 class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold px-2.5 py-1 rounded-lg text-[11px]">
                 ⤢ Agrandar / Achicar mapa
@@ -560,8 +498,6 @@ function initAdminPolyPreviewMap() {
   if (polyPreviewMap) {
     polyPreviewMap.remove();
     polyPreviewMap = null;
-    polyBaseTileLayer = null;
-    polySatelliteTileLayer = null;
   }
 
   const parentSubId = document.getElementById('poly-parent-subterritory')?.value;
@@ -574,7 +510,10 @@ function initAdminPolyPreviewMap() {
         [-38.0005, -57.5475];
 
   polyPreviewMap = window.L.map('admin-poly-map').setView(initialPt, prevZoom || 16);
-  applyPolyBaseLayer();
+  window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(polyPreviewMap);
 
   if (Array.isArray(parentSub?.polygon_coords) && parentSub.polygon_coords.length >= 3) {
     window.L.polygon(parentSub.polygon_coords, {
@@ -883,14 +822,6 @@ export function bindPolygonMapperEvents(refreshView, onDataChanged) {
 
   if (polyPreviewCoords.length >= 3 || manualClickMode) {
     setTimeout(initAdminPolyPreviewMap, 50);
-  }
-
-  const togglePolySatBtn = document.getElementById('btn-toggle-poly-satellite');
-  if (togglePolySatBtn) {
-    togglePolySatBtn.onclick = () => {
-      polyUseSatelliteLayer = !polyUseSatelliteLayer;
-      applyPolyBaseLayer();
-    };
   }
 
   const toggleSizeBtn = document.getElementById('btn-toggle-poly-map-size');
